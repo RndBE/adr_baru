@@ -591,9 +591,40 @@ export function chatIdWhatsapp(mentah: string): string | null {
   return `62${nasional}@c.us`;
 }
 
-/** Tujuan WhatsApp untuk sebuah site. Aturan kuncinya sama dengan kanal lain. */
-export function tujuanWhatsapp(site: string): string[] {
-  const mentah = process.env[`WHATSAPP_TO_${kunciSite(site)}`] || process.env.WHATSAPP_TO || "";
+/**
+ * Jenis pesan WhatsApp, menentukan grup tujuannya.
+ *
+ * - "alert": perubahan tingkat (naik, pulih) dan tindak lanjutnya (dikonfirmasi,
+ *   diverifikasi, bunyi dimatikan, acuan baru) — grup piket (WHATSAPP_TO).
+ * - "penembakan": kabar hasil penembakan yang bukan alarm, yaitu prisma gagal
+ *   ditembak beberapa siklus beruntun — grup terpisah (WHATSAPP_TO_PENEMBAKAN),
+ *   supaya grup alert hanya berisi hal yang harus ditindaklanjuti. Diminta
+ *   29 Nov 2026: grup "Summary Hasil Penembakan (ADR)".
+ */
+export type JenisPesanWa = "alert" | "penembakan";
+
+/**
+ * Pesan siklus tanpa naik dan tanpa pulih — yang tersisa hanya prisma gagal
+ * ditembak — adalah kabar hasil penembakan. Begitu ada perubahan tingkat,
+ * pesannya alert walau ikut memuat baris gagal ditembak.
+ */
+export function jenisPesanSiklus(r: RingkasanSiklus): JenisPesanWa {
+  return r.naik.length === 0 && r.pulih.length === 0 && r.hilang.length > 0 ? "penembakan" : "alert";
+}
+
+/**
+ * Tujuan WhatsApp untuk sebuah site. Aturan kuncinya sama dengan kanal lain.
+ *
+ * Tujuan "penembakan" jatuh ke tujuan alert bila belum disetel: kabar yang
+ * belum punya grup sendiri tetap sampai ke grup lama, tidak hilang.
+ */
+export function tujuanWhatsapp(site: string, jenis: JenisPesanWa = "alert"): string[] {
+  const kunci = kunciSite(site);
+  const alert = process.env[`WHATSAPP_TO_${kunci}`] || process.env.WHATSAPP_TO || "";
+  const mentah =
+    jenis === "penembakan"
+      ? process.env[`WHATSAPP_TO_PENEMBAKAN_${kunci}`] || process.env.WHATSAPP_TO_PENEMBAKAN || alert
+      : alert;
   const terlihat = new Set<string>();
   const hasil: string[] = [];
   for (const bagian of mentah.split(/[,;\s]+/)) {
@@ -676,18 +707,22 @@ async function kirimSatuWa(
 }
 
 export async function kirimWhatsapp(site: string, r: RingkasanSiklus): Promise<HasilKirim> {
-  return kirimTeksWhatsapp(site, susunTeksWa(r));
+  return kirimTeksWhatsapp(site, susunTeksWa(r), jenisPesanSiklus(r));
 }
 
 /** Teks bebas ke tujuan WhatsApp site — dipakai juga oleh pesan konfirmasi/verifikasi. */
-export async function kirimTeksWhatsapp(site: string, teks: string): Promise<HasilKirim> {
+export async function kirimTeksWhatsapp(
+  site: string,
+  teks: string,
+  jenis: JenisPesanWa = "alert"
+): Promise<HasilKirim> {
   const url = (process.env.WHATSAPP_API_URL || "").replace(/\/+$/, "");
   const key = process.env.WHATSAPP_API_KEY;
   if (!url || !key) {
     return { ok: false, galat: "WHATSAPP_API_URL/WHATSAPP_API_KEY belum disetel", mati: true };
   }
 
-  const tujuan = tujuanWhatsapp(site);
+  const tujuan = tujuanWhatsapp(site, jenis);
   if (tujuan.length === 0) {
     return { ok: false, galat: `WhatsApp untuk site "${site}" belum disetel`, mati: true };
   }
