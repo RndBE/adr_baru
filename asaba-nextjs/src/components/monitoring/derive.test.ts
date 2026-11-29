@@ -9,7 +9,7 @@
  * untuk prisma yang sebenarnya tidak diketahui keadaannya.
  */
 import { type AmbangSite } from "@/lib/ambang";
-import { ringkasPrisma, type PengukuranRow } from "./derive";
+import { ambangBerikutPrisma, ringkasPrisma, type PengukuranRow } from "./derive";
 
 let gagal = 0;
 function cek(judul: string, dapat: unknown, harus: unknown) {
@@ -87,6 +87,44 @@ function baris(t: PengukuranRow["temp_tembak"]): PengukuranRow {
   cek("pergeseran nyata: tertembak", r.tertembak, true);
   cek("pergeseran nyata: ~249 mm", Math.round(r.geserMm ?? 0), 249);
   cek("pergeseran nyata: dinilai Awas", r.status, "Awas");
+}
+
+// ── Toleransi alat ikut ambang, sama dengan alarm ────────────────────────────
+// Kasus 29 Nov 2026: DF5 (P4) 1.147 m dari alat 1″ · 1 mm + 1 ppm, toleransi
+// 8,4 mm. Sesi 12.12 terbaca 21,7 mm: alarm dan Analisa Gabungan menyebutnya
+// Normal (ambang 28,4), sedangkan Hasil Pengukuran menyebut Waspada karena
+// membandingkannya dengan 20 mm saja.
+{
+  const AMBANG_20: AmbangSite = {
+    geser: { normalMax: 20, waspadaMax: 60, siagaMax: 150 },
+    laju: { waspadaMin: 40, siagaMin: 80, awasMin: 120 },
+  };
+  const df5 = (mm: number, toleransi_mm?: number): PengukuranRow => ({
+    id_prisma: "P4",
+    nama_prisma: "DF5",
+    toleransi_mm,
+    temp_tembak: { E0: 463307.1656, N0: 9748576.2987, Z0: 25.95, E1: 463307.1656 + mm / 1000, N1: 9748576.2987, Z1: 25.95, DE: mm / 1000, DN: 0, DZ: 0, linear: mm / 1000 },
+  });
+
+  const [normal] = ringkasPrisma([df5(21.7, 8.43)], AMBANG_20);
+  cek("toleransi: 21,7 mm dengan toleransi 8,43 = Normal", normal.status, "Normal");
+  cek("toleransi: ikut dikembalikan", normal.toleransiMm, 8.43);
+
+  const [waspada] = ringkasPrisma([df5(32.4, 8.43)], AMBANG_20);
+  cek("toleransi: 32,4 mm di atas 28,43 = Waspada", waspada.status, "Waspada");
+
+  const [lama] = ringkasPrisma([df5(21.7)], AMBANG_20);
+  cek("toleransi: respons lama tanpa toleransi = ambang site saja", lama.status, "Waspada");
+
+  // Ambang berikutnya mengikuti prisma penentu status terburuk, dengan toleransinya.
+  const dekat: PengukuranRow = { ...df5(15, 2.17), id_prisma: "P1", nama_prisma: "DF1" };
+  const daftar = ringkasPrisma([dekat, df5(21.7, 8.43)], AMBANG_20);
+  const b = ambangBerikutPrisma(daftar, AMBANG_20);
+  cek("ambang berikut: dari prisma terbesar bila sama-sama Normal", b && { label: b.label, nilai: Math.round(b.nilai * 100) / 100 }, { label: "Waspada", nilai: 28.43 });
+
+  const daftar2 = ringkasPrisma([{ ...df5(23, 2.17), id_prisma: "P1", nama_prisma: "DF1" }, df5(25, 8.43)], AMBANG_20);
+  const b2 = ambangBerikutPrisma(daftar2, AMBANG_20);
+  cek("ambang berikut: prisma Waspada didahulukan walau lebih kecil", b2 && { label: b2.label, nilai: Math.round(b2.nilai * 100) / 100 }, { label: "Siaga", nilai: 62.17 });
 }
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);

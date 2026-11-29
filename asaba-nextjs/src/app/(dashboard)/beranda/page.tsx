@@ -23,7 +23,6 @@ import { SessionTable } from "@/components/monitoring/session-table";
 import { SitePlan } from "@/components/monitoring/site-plan";
 import { ElevationProfile } from "@/components/monitoring/elevation-profile";
 import {
-  ambangBerikutnya,
   ambangDariSite,
   statusTerburuk,
 } from "@/components/monitoring/status";
@@ -36,6 +35,7 @@ import {
 } from "@/components/monitoring/format";
 import { hitungStatusRts } from "@/lib/status-rts";
 import {
+  ambangBerikutPrisma,
   ringkasPrisma,
   type LogKontrolRow,
   type PengukuranRow,
@@ -182,7 +182,7 @@ function RtsDashboard({
     return {
       maks,
       status,
-      ambangBerikut: status && ambang ? ambangBerikutnya(status, ambang) : null,
+      ambangBerikut: ambangBerikutPrisma(prisma, ambang),
     };
   }, [prisma, ambang]);
 

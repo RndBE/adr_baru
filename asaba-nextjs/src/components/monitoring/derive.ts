@@ -1,10 +1,13 @@
 import { bearingDari, parseArah, parseNum } from "./format";
 import {
+  ambangBerikutnya,
   statusKecepatan,
   statusPergeseran,
   type AmbangSite,
   type StatusLabel,
 } from "./status";
+import { indeksStatus } from "@/lib/ambang";
+import { ambangDenganToleransi } from "@/lib/akurasi-rts";
 
 /** Baris log_kontrol dari /api/log-kontrol. */
 export interface LogKontrolRow {
@@ -31,6 +34,12 @@ export interface PengukuranRow {
   id_prisma: string | number;
   nama_prisma?: string;
   waktu?: string;
+  /**
+   * Toleransi alat prisma ini (mm) dari /api/deformasi, ditambahkan ke ambang
+   * pergeseran site — aturan yang sama dengan penilaian alarm. Kosong pada
+   * respons lama: dianggap nol.
+   */
+  toleransi_mm?: number | null;
   temp_tembak?: {
     /** Pembacaan acuan R0. */
     E0?: number;
@@ -105,8 +114,8 @@ export interface PrismaRingkas {
   statusLaju: StatusLabel | null;
   /**
    * Toleransi alat prisma ini (mm), ditambahkan ke ambang pergeseran site —
-   * aturan yang sama dengan penilaian alarm (@/lib/akurasi-rts). Hanya diisi
-   * Analisa Gabungan.
+   * aturan yang sama dengan penilaian alarm (@/lib/akurasi-rts). `status`
+   * di atas sudah memperhitungkannya.
    */
   toleransiMm?: number;
   /** Koordinat UTM terkoreksi untuk denah. */
@@ -171,6 +180,12 @@ export function ringkasPrisma(
 
     const lajuMmd = parseNum(row.daily?.kecepatan_mmd);
 
+    // Ambang prisma ini = ambang site + toleransi alatnya, sama dengan alarm
+    // dan Analisa Gabungan. Tanpa ini halaman menyebut "Waspada" pada prisma
+    // jauh yang oleh alarm dinilai Normal.
+    const toleransiMm = Math.max(0, parseNum(row.toleransi_mm) ?? 0);
+    const ambangPrisma = ambang ? ambangDenganToleransi(ambang, toleransiMm) : null;
+
     return {
       id: String(row.id_prisma),
       nama: String(row.nama_prisma || row.id_prisma || "—"),
@@ -182,11 +197,40 @@ export function ringkasPrisma(
       bearing,
       arahTeks: arah?.teks || null,
       lajuMmd,
-      status: ambang && geserMm !== null ? statusPergeseran(geserMm, ambang) : null,
+      status: ambangPrisma && geserMm !== null ? statusPergeseran(geserMm, ambangPrisma) : null,
       statusLaju: ambang && lajuMmd !== null ? statusKecepatan(lajuMmd, ambang) : null,
+      toleransiMm,
       e: tertembak ? parseNum(t.E1) : null,
       n: tertembak ? parseNum(t.N1) : null,
       tertembak,
     };
   });
+}
+
+/**
+ * Ambang berikutnya untuk ringkasan sesi ("ambang waspada 28 mm").
+ *
+ * Diambil dari prisma yang menentukan status terburuk — bila seri, yang
+ * pergeserannya terbesar — memakai ambang prisma itu sendiri (ambang site +
+ * toleransinya). Ambang site saja tidak lagi cocok: tiap prisma punya
+ * toleransi sendiri, jadi batas Waspada DF1 dan DF8 bisa berbeda belasan mm.
+ */
+export function ambangBerikutPrisma(
+  prisma: PrismaRingkas[],
+  ambang: AmbangSite | null
+): { label: StatusLabel; nilai: number } | null {
+  if (!ambang) return null;
+  let penentu: PrismaRingkas | null = null;
+  for (const p of prisma) {
+    if (!p.status || p.geserMm === null) continue;
+    if (
+      penentu === null ||
+      indeksStatus(p.status) > indeksStatus(penentu.status as StatusLabel) ||
+      (p.status === penentu.status && p.geserMm > (penentu.geserMm ?? -1))
+    ) {
+      penentu = p;
+    }
+  }
+  if (!penentu?.status) return null;
+  return ambangBerikutnya(penentu.status, ambangDenganToleransi(ambang, penentu.toleransiMm ?? 0));
 }

@@ -9,6 +9,12 @@ export interface TitikAmbang {
   /** Pergeseran horizontal terhadap acuan R0, dalam mm. */
   geserMm: number;
   status: StatusLabel | null;
+  /**
+   * Toleransi alat prisma ini (mm). Pita di sumbu adalah ambang SITE; status
+   * titik sudah memakai ambang site + toleransi ini, jadi titik hijau boleh
+   * berada sedikit di dalam pita Waspada.
+   */
+  toleransiMm?: number;
 }
 
 const W = 560;
@@ -210,7 +216,12 @@ export function ThresholdStrip({
           const warna = t.status ? WARNA_STATUS[t.status] : "var(--console-ink-2)";
           return (
             <g key={t.id}>
-              <title>{`${t.nama.replace(/_/g, " ")} · ${fmt(t.geserMm, 2)} mm${t.status ? ` · ${t.status}` : ""}`}</title>
+              <title>
+                {`${t.nama.replace(/_/g, " ")} · ${fmt(t.geserMm, 2)} mm${t.status ? ` · ${t.status}` : ""}` +
+                  (ambang && (t.toleransiMm ?? 0) > 0
+                    ? ` · ambang waspada ${fmt(ambang.geser.normalMax + (t.toleransiMm ?? 0), 1)} mm (${fmt(ambang.geser.normalMax, 0)} + toleransi ${fmt(t.toleransiMm ?? 0, 1)})`
+                    : "")}
+              </title>
               {/* Tangkai ke sumbu supaya titik yang berlapis tetap terbaca posisinya */}
               <line
                 x1={t.x}
@@ -264,6 +275,12 @@ export function ThresholdStrip({
             </li>
           ))}
         </ul>
+      )}
+      {ambang && titik.some((t) => (t.toleransiMm ?? 0) > 0) && (
+        <p className="mt-1 text-[11px] leading-snug text-(--console-ink-3)">
+          Pita = ambang site. Status tiap prisma sudah ditambah toleransi alatnya (arahkan kursor ke
+          titik).
+        </p>
       )}
     </div>
   );

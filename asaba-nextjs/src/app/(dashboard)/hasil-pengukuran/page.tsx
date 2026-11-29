@@ -31,13 +31,13 @@ import {
 } from "@/components/monitoring/column-filter";
 import { R0Dialog } from "@/components/monitoring/r0-dialog";
 import {
+  ambangBerikutPrisma,
   ringkasPrisma,
   type LogKontrolRow,
   type PengukuranRow,
   type PrismaRingkas,
 } from "@/components/monitoring/derive";
 import {
-  ambangBerikutnya,
   ambangDariSite,
   statusTerburuk,
 } from "@/components/monitoring/status";
@@ -151,7 +151,7 @@ function HasilPengukuranContent() {
       geser,
       laju,
       status,
-      berikut: status && ambang ? ambangBerikutnya(status, ambang) : null,
+      berikut: ambangBerikutPrisma(ringkas, ambang),
     };
   }, [ringkas, ambang]);
 
@@ -164,6 +164,7 @@ function HasilPengukuranContent() {
           nama: p.nama,
           geserMm: p.geserMm as number,
           status: p.status,
+          toleransiMm: p.toleransiMm,
         })),
     [ringkas]
   );

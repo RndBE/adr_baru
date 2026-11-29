@@ -12,6 +12,7 @@ import {
 } from "@/lib/sites";
 import { bacaSudut, sudutKosong } from "@/lib/koreksi-azimut";
 import { cekOrientasiBs, pesanCekBs } from "@/lib/orientasi-bs";
+import { toleransiMm } from "@/lib/akurasi-rts";
 
 /** Tembakan dengan sudut dan jarak sah — syarat dipakai cek orientasi BS. */
 function tembakanSah(row: Record<string, unknown>): boolean {
@@ -225,6 +226,14 @@ export async function GET(request: NextRequest) {
           arah = `${tmp.bearing.toFixed(2)} (${tmp.arah_id})`;
         }
 
+        // Toleransi alat prisma ini (mm), ditambahkan ke ambang pergeseran —
+        // sama dengan evaluasi-siklus.ts: jarak miring dari tembakan sesi ini,
+        // bila kosong dari tembakan acuannya (jaraknya nyaris tidak berubah).
+        const toleransi = toleransiMm(
+          nfloat(current.sensor7) || nfloat(baseline.sensor7),
+          siteConfig.akurasiRts
+        );
+
         const namaPrisma =
           (current.sensor3 as string) ||
           (p.nama_prisma as string) ||
@@ -236,6 +245,9 @@ export async function GET(request: NextRequest) {
           id_logger: idLogger,
           waktu: current.waktu || datetime,
           acuan_prisma: acuanBaru ? { id_log: acuanBaru.idLog, waktu: acuanBaru.waktuTembakan } : null,
+          // Toleransi alat (mm) — klien menambahkannya ke ambang pergeseran
+          // site saat menilai status prisma ini (components/monitoring/derive.ts).
+          toleransi_mm: toleransi,
           temp_tembak: {
             nama_prisma: namaPrisma,
             N0, E0, Z0,
@@ -343,7 +355,7 @@ export async function GET(request: NextRequest) {
               last_time,
               pergeseran_mm,
               kecepatan_mmd,
-              status_pergeseran: statusPergeseran(pergeseran_mm, siteConfig),
+              status_pergeseran: statusPergeseran(pergeseran_mm, siteConfig, toleransi),
               status_kecepatan: statusKecepatan(kecepatan_mmd, siteConfig),
               series
             };

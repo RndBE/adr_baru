@@ -45,6 +45,7 @@ import {
   parseNum,
 } from "@/components/monitoring/format";
 import type { LogKontrolRow, PengukuranRow } from "@/components/monitoring/derive";
+import { ambangDenganToleransi } from "@/lib/akurasi-rts";
 import {
   batasSkala,
   fmtJamDari,
@@ -183,7 +184,15 @@ function DetailPrismaContent() {
 
   const siteSlug: string | null = deformasi?.site?.slug ?? null;
   const site = bySlug(siteSlug);
-  const ambang = useMemo(() => ambangDariSite(site), [site]);
+  const ambangSite = useMemo(() => ambangDariSite(site), [site]);
+  // Ambang prisma INI = ambang site + toleransi alatnya, sama dengan alarm.
+  // Seluruh halaman (status, cincin teropong, garis Waspada di grafik) memakai
+  // yang ini — halaman detail hanya membahas satu prisma.
+  const toleransi = Math.max(0, parseNum(row?.toleransi_mm) ?? 0);
+  const ambang = useMemo(
+    () => (ambangSite ? ambangDenganToleransi(ambangSite, toleransi) : null),
+    [ambangSite, toleransi]
+  );
   const peringatan: string[] = deformasi?.peringatan ?? [];
 
   // Daftar sesi site ini — hanya untuk menemukan tanggal acuan R0.
@@ -647,8 +656,16 @@ function DetailPrismaContent() {
                           {status ?? "Ambang belum diatur"}
                         </span>
                         {berikut && (
-                          <span className="text-[11.5px] text-(--ink-3)">
+                          <span
+                            className="text-[11.5px] text-(--ink-3)"
+                            title={
+                              toleransi > 0
+                                ? `Ambang site ditambah toleransi alat ${fmt(toleransi, 1)} mm untuk jarak prisma ini`
+                                : undefined
+                            }
+                          >
                             ambang {berikut.label.toLowerCase()} {fmt(berikut.nilai, 0)} mm
+                            {toleransi > 0 && ` (termasuk toleransi alat ${fmt(toleransi, 1)})`}
                           </span>
                         )}
                       </p>

@@ -16,7 +16,7 @@ import {
   statusPergeseran as aturanPergeseran,
   statusKecepatan as aturanKecepatan,
 } from "@/lib/ambang";
-import { AKURASI_BAWAAN, type AkurasiRts } from "@/lib/akurasi-rts";
+import { AKURASI_BAWAAN, ambangDenganToleransi, type AkurasiRts } from "@/lib/akurasi-rts";
 import { SENYAP_MALAM_BAWAAN, type SenyapMalam } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN } from "@/lib/aturan-konfirmasi-sesi";
 
@@ -526,9 +526,14 @@ function hasil(label: StatusLabel): StatusResult {
  * kelas Tailwind untuk badge. Dulu aturannya ditulis ulang di sini DAN di
  * components/monitoring/status.ts — dua salinan yang bisa lepas sinkron tanpa
  * ada yang menyadarinya.
+ *
+ * `toleransiMm` = toleransi alat prisma itu (`toleransiMm()` di
+ * `@/lib/akurasi-rts`), ditambahkan ke ambang pergeseran — aturan yang sama
+ * dengan penilaian alarm. Tanpa itu layar menyebut "Waspada" pada prisma jauh
+ * yang oleh alarm dinilai Normal.
  */
-export function statusPergeseran(mm: number, site: SiteConfig): StatusResult {
-  return hasil(aturanPergeseran(mm, site.thresholds));
+export function statusPergeseran(mm: number, site: SiteConfig, toleransiMm = 0): StatusResult {
+  return hasil(aturanPergeseran(mm, ambangDenganToleransi(site.thresholds, toleransiMm)));
 }
 
 /** Status kecepatan berdasarkan nilai mm/hari dan ambang milik site. */
