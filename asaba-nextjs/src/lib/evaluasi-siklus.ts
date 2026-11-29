@@ -42,6 +42,8 @@ import { catatKejadian, sinkronEws } from "@/lib/kejadian-alarm";
 import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type KeadaanPrisma } from "@/lib/peredam";
 import { pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
+import { petaNamaPrisma } from "@/lib/label-prisma";
+import { nomorSlot } from "@/lib/step-record";
 import {
   kirimPeringatan,
   type BarisPerubahan,
@@ -255,8 +257,8 @@ export async function evaluasiSiklus(opsi: {
       barisSesi(idLog, true),
       // Konfirmasi N sesi: tembakan sesi-sesi sebelumnya ikut menentukan (aturan-konfirmasi-sesi.ts).
       sesiSebelumnya(site, idLog, r0.id_log, sesiSebelumnyaPerlu(cfg.konfirmasiSesi)),
-      prisma.$queryRaw<Array<{ id_prisma: string }>>`
-        SELECT id_prisma FROM t_prisma WHERE site = ${site} ORDER BY id_prisma
+      prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
+        SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site} ORDER BY id_prisma
       `,
       prisma.statusPrisma.findMany({ where: { site } }),
     ]);
@@ -480,7 +482,14 @@ export async function evaluasiSiklus(opsi: {
     const ringkasan: RingkasanSiklus = {
       namaSite: cfg.nama,
       waktu: waktuDb,
-      naik, pulih, hilang, semua,
+      naik, pulih, hilang,
+      // Daftar di pesan urut nomor slot (P1, P2, …, P10) — urutan tembak —
+      // bukan urutan teks yang menaruh P10 sesudah P1.
+      semua: [...semua].sort(
+        (a, b) => (nomorSlot(a.idPrisma) ?? Infinity) - (nomorSlot(b.idPrisma) ?? Infinity)
+      ),
+      // Pesan menyebut "DF5 (P4)": nama di website beserta slot RTS-nya.
+      namaPrisma: petaNamaPrisma(prismaSite),
       acuanR0: r0.id_log,
       // parseWaktuToIso, bukan new Date().toISOString(): nilainya jam dinding
       // WIB, dan $queryRaw bisa mengembalikannya sebagai Date ATAU string.

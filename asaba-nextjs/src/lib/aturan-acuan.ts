@@ -18,6 +18,7 @@
  */
 import type { StatusLabel } from "@/lib/ambang";
 import { fmtWaktuPendek, tambahCatatan } from "@/lib/aturan-kejadian";
+import { labelPrisma } from "@/lib/label-prisma";
 
 export interface AcuanTercatat {
   /** acuan_prisma.id — yang lebih besar lebih baru. */
@@ -39,11 +40,14 @@ export function acuanTerbaru<T extends AcuanTercatat>(daftar: readonly T[]): Map
  * Baris kaki pesan siklus: prisma mana yang angkanya diukur terhadap acuan
  * baru, bukan terhadap R0. Null bila tidak ada.
  */
-export function teksAcuanPrisma(daftar: ReadonlyArray<{ idPrisma: string; waktuTembakan: string }>): string | null {
+export function teksAcuanPrisma(
+  daftar: ReadonlyArray<{ idPrisma: string; waktuTembakan: string }>,
+  namaPrisma?: Readonly<Record<string, string | null>>
+): string | null {
   if (daftar.length === 0) return null;
   const isi = [...daftar]
     .sort((a, b) => a.idPrisma.localeCompare(b.idPrisma, undefined, { numeric: true }))
-    .map((a) => `${a.idPrisma} sejak ${fmtWaktuPendek(a.waktuTembakan)}`)
+    .map((a) => `${labelPrisma(a.idPrisma, namaPrisma?.[a.idPrisma])} sejak ${fmtWaktuPendek(a.waktuTembakan)}`)
     .join(", ");
   return `Acuan baru (arah bidik diperbarui): ${isi}`;
 }
@@ -66,23 +70,27 @@ export interface AcuanBaru {
   /** Tingkat site sesudahnya dan prisma yang masih di atas Normal. */
   tingkatSite: StatusLabel;
   masihAlarm: ReadonlyArray<{ idPrisma: string; tingkat: StatusLabel; nilaiMm: number | null }>;
+  /** Nama prisma site (slot → nama) supaya pesan menyebut "DF5 (P4)", bukan "P4" saja. */
+  namaPrisma?: Readonly<Record<string, string | null>>;
 }
 
 const mm = (v: number | null) => (v === null ? "—" : `${Math.round(v)} mm`);
 
 /** Kabar WhatsApp/Telegram. Penerima sebelumnya diberi tahu prisma ini Awas; ini yang menutupnya. */
 export function teksAcuanBaru(o: AcuanBaru): string {
+  const label = (id: string) => labelPrisma(id, o.namaPrisma?.[id]);
+  const ini = label(o.idPrisma);
   const site =
     o.tingkatSite === "Normal"
       ? "Semua prisma Normal — alarm selesai."
-      : `Site masih ${o.tingkatSite}: ${o.masihAlarm.map((p) => `${p.idPrisma} ${p.tingkat} ${mm(p.nilaiMm)}`).join(", ")}.`;
+      : `Site masih ${o.tingkatSite}: ${o.masihAlarm.map((p) => `${label(p.idPrisma)} ${p.tingkat} ${mm(p.nilaiMm)}`).join(", ")}.`;
   return [
     `*[Acuan baru] ${o.namaSite}*`,
-    `Arah bidik ${o.idPrisma} diperbarui oleh ${o.oleh}, ${fmtWaktuPendek(o.waktu)}.`,
+    `Arah bidik ${ini} diperbarui oleh ${o.oleh}, ${fmtWaktuPendek(o.waktu)}.`,
     `Posisi tembakan ${fmtWaktuPendek(o.waktuTembakan)}` +
       (o.geserDiterimaMm !== null ? ` (bergeser ${mm(o.geserDiterimaMm)} dari acuan sebelumnya)` : "") +
-      ` sekarang jadi acuan ${o.idPrisma}.`,
-    `${o.idPrisma}: ${o.dari} → ${o.ke} (${mm(o.nilaiMm)})`,
+      ` sekarang jadi acuan ${ini}.`,
+    `${ini}: ${o.dari} → ${o.ke} (${mm(o.nilaiMm)})`,
     site,
   ].join("\n");
 }
@@ -90,9 +98,10 @@ export function teksAcuanBaru(o: AcuanBaru): string {
 /** Baris catatan kejadian, supaya riwayatnya tahu kenapa prisma itu turun. */
 export function catatanAcuanBaru(catatan: string | null, o: AcuanBaru): string {
   const geser = o.geserDiterimaMm !== null ? ` ${mm(o.geserDiterimaMm)}` : "";
+  const ini = labelPrisma(o.idPrisma, o.namaPrisma?.[o.idPrisma]);
   return tambahCatatan(
     catatan,
-    `[${fmtWaktuPendek(o.waktu)}] Acuan baru ${o.idPrisma}: arah bidik diperbarui oleh ${o.oleh}, ` +
-      `pergeseran${geser} diterima sebagai posisi baru. ${o.idPrisma} ${o.dari} → ${o.ke}.`
+    `[${fmtWaktuPendek(o.waktu)}] Acuan baru ${ini}: arah bidik diperbarui oleh ${o.oleh}, ` +
+      `pergeseran${geser} diterima sebagai posisi baru. ${ini} ${o.dari} → ${o.ke}.`
   );
 }

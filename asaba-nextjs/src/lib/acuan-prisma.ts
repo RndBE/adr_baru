@@ -16,6 +16,7 @@ import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { type AcuanBaru, acuanTerbaru, catatanAcuanBaru, teksAcuanBaru } from "@/lib/aturan-acuan";
 import { catatKejadian, sekarangDb, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { kirimKabar } from "@/lib/kirim-peringatan";
+import { petaNamaPrisma } from "@/lib/label-prisma";
 
 export interface AcuanBerlaku {
   id: number;
@@ -218,7 +219,9 @@ export async function tetapkanAcuanPrisma(o: {
   // Prisma yang masih terdaftar saja, seperti evaluasiSiklus. Turun ke Normal
   // semua = kejadian ditutup dan sirene Aman.
   const [terdaftar, semuaStatus] = await Promise.all([
-    prisma.$queryRaw<Array<{ id_prisma: string }>>`SELECT id_prisma FROM t_prisma WHERE site = ${site}`,
+    prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
+      SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site}
+    `,
     prisma.statusPrisma.findMany({ where: { site } }),
   ]);
   const ada = new Set(terdaftar.map((p) => p.id_prisma));
@@ -251,6 +254,7 @@ export async function tetapkanAcuanPrisma(o: {
     masihAlarm: semua
       .filter((p) => p.tingkat !== "Normal")
       .sort((a, b) => indeksStatus(b.tingkat) - indeksStatus(a.tingkat)),
+    namaPrisma: petaNamaPrisma(terdaftar),
   };
 
   if (o.idKejadian) {

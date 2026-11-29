@@ -56,6 +56,17 @@ assert.match(
   /Semua prisma Normal — alarm selesai\.$/
 );
 assert.doesNotMatch(teksAcuanBaru({ ...dasar, geserDiterimaMm: null }), /bergeser/, "tanpa acuan lama: tidak menebak");
+// Nama prisma dari Prism Config ikut disebut: "DF2 (P2)", bukan "P2" saja.
+{
+  const t = teksAcuanBaru({ ...dasar, namaPrisma: { P1: "DF1", P2: "DF2" } });
+  assert.match(t, /^Arah bidik DF2 \(P2\) diperbarui/m, "nama: arah bidik");
+  assert.match(t, /^DF2 \(P2\): Awas → Normal/m, "nama: perubahan tingkat");
+  assert.match(t, /Site masih Awas: DF1 \(P1\) Awas 134 mm\.$/, "nama: prisma yang masih alarm");
+  assert.equal(
+    teksAcuanPrisma([{ idPrisma: "P4", waktuTembakan: "2026-11-23 16:21:00" }], { P4: "DF5" }),
+    "Acuan baru (arah bidik diperbarui): DF5 (P4) sejak 23 Nov 16:21"
+  );
+}
 assert.equal(
   catatanAcuanBaru("P2 digeser untuk uji", dasar),
   "P2 digeser untuk uji\n[23 Nov 16:34] Acuan baru P2: arah bidik diperbarui oleh Andi, pergeseran 239 mm diterima sebagai posisi baru. P2 Awas → Normal."

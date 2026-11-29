@@ -30,6 +30,7 @@
  */
 import { type StatusLabel, statusTerburuk } from "@/lib/ambang";
 import { teksAcuanPrisma } from "@/lib/aturan-acuan";
+import { labelPrisma } from "@/lib/label-prisma";
 
 export interface BarisPerubahan {
   idPrisma: string;
@@ -73,9 +74,20 @@ export interface RingkasanSiklus {
    * kemarin Awas sekarang Normal. Lihat aturan-acuan.ts.
    */
   acuanPrisma?: Array<{ idPrisma: string; waktuTembakan: string }>;
+  /**
+   * Nama prisma site (slot → nama dari Prism Config). Pesan menyebut prisma
+   * sebagai "DF5 (P4)" — nama yang tampil di website beserta slot RTS-nya.
+   * Kosong: slot saja, seperti dulu.
+   */
+  namaPrisma?: Readonly<Record<string, string | null>>;
 }
 
 const LEBAR_ID = 4;
+
+/** Label prisma dalam pesan siklus ini: "DF5 (P4)", atau slot saja bila namanya kosong. */
+function labelDi(r: RingkasanSiklus, idPrisma: string): string {
+  return labelPrisma(idPrisma, r.namaPrisma?.[idPrisma]);
+}
 
 /**
  * Satu pesan untuk satu siklus, bukan satu pesan per prisma.
@@ -87,6 +99,9 @@ const LEBAR_ID = 4;
  */
 export function susunTeks(r: RingkasanSiklus): string {
   const baris: string[] = [`${r.namaSite} — siklus ${r.waktu}`];
+  const label = (id: string) => labelDi(r, id);
+  // Kolom label selebar label terpanjang supaya tingkat dan angka tetap sejajar.
+  const lebar = Math.max(LEBAR_ID, ...[...r.naik, ...r.pulih, ...r.semua].map((p) => label(p.idPrisma).length));
 
   // Baris kosong hanya kalau memang ada daftar di bawahnya. Tanpa penjagaan ini,
   // siklus yang cuma melaporkan prisma hilang memuat dua baris kosong berturut —
@@ -95,11 +110,11 @@ export function susunTeks(r: RingkasanSiklus): string {
     baris.push("");
     for (const p of r.naik) {
       baris.push(
-        `${p.idPrisma.padEnd(LEBAR_ID)} ${p.dari} → ${p.ke}  ${Math.round(p.nilaiMm)} mm`
+        `${label(p.idPrisma).padEnd(lebar)} ${p.dari} → ${p.ke}  ${Math.round(p.nilaiMm)} mm`
       );
     }
     for (const p of r.pulih) {
-      baris.push(`${p.idPrisma.padEnd(LEBAR_ID)} ${p.dari} → Normal  ${Math.round(p.nilaiMm)} mm`);
+      baris.push(`${label(p.idPrisma).padEnd(lebar)} ${p.dari} → Normal  ${Math.round(p.nilaiMm)} mm`);
     }
   }
 
@@ -114,14 +129,14 @@ export function susunTeks(r: RingkasanSiklus): string {
         p.nilaiMm === null
           ? "tidak terbaca"
           : `${String(Math.round(p.nilaiMm)).padStart(4)} mm`;
-      baris.push(`${p.idPrisma.padEnd(LEBAR_ID)} ${p.tingkat.padEnd(8)} ${angka}`);
+      baris.push(`${label(p.idPrisma).padEnd(lebar)} ${p.tingkat.padEnd(8)} ${angka}`);
     }
   }
 
   baris.push("");
 
   for (const h of r.hilang) {
-    baris.push(`Prisma ${h.idPrisma} gagal ditembak (${h.siklus} siklus beruntun).`);
+    baris.push(`Prisma ${label(h.idPrisma)} gagal ditembak (${h.siklus} siklus beruntun).`);
   }
 
   // Bukan hiasan: penerima perlu tahu angka itu diukur terhadap apa, terutama
@@ -130,7 +145,7 @@ export function susunTeks(r: RingkasanSiklus): string {
     baris.push("");
     baris.push(`Acuan R0: sesi ${r.acuanR0}${r.waktuAcuanR0 ? ` · ${r.waktuAcuanR0}` : ""}`);
   }
-  const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? []);
+  const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? [], r.namaPrisma);
   if (acuanBaru) {
     if (!r.acuanR0) baris.push("");
     baris.push(acuanBaru);
@@ -264,17 +279,17 @@ export function subjekPeringatan(r: RingkasanSiklus): string {
 
   if (terburuk) {
     const n = r.naik.length;
-    const apa = n === 1 ? `prisma ${r.naik[0].idPrisma}` : `${n} prisma`;
+    const apa = n === 1 ? `prisma ${labelDi(r, r.naik[0].idPrisma)}` : `${n} prisma`;
     return `[${terburuk}] ${r.namaSite} — ${apa} naik ke ${terburuk}`;
   }
   if (r.pulih.length > 0) {
     const n = r.pulih.length;
-    const apa = n === 1 ? `prisma ${r.pulih[0].idPrisma}` : `${n} prisma`;
+    const apa = n === 1 ? `prisma ${labelDi(r, r.pulih[0].idPrisma)}` : `${n} prisma`;
     return `[Pulih] ${r.namaSite} — ${apa} kembali Normal`;
   }
   if (r.hilang.length > 0) {
     const n = r.hilang.length;
-    const apa = n === 1 ? `Prisma ${r.hilang[0].idPrisma}` : `${n} prisma`;
+    const apa = n === 1 ? `Prisma ${labelDi(r, r.hilang[0].idPrisma)}` : `${n} prisma`;
     return `[Prisma hilang] ${r.namaSite} — ${apa} gagal ditembak`;
   }
   return `${r.namaSite} — siklus ${r.waktu}`;
@@ -305,11 +320,11 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function barisTabel(p: BarisPerubahan, tekan: boolean): string {
+function barisTabel(p: BarisPerubahan, tekan: boolean, label: string): string {
   const warna = WARNA_SURAT[p.ke];
   return (
     `<tr>` +
-    `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-family:monospace">${esc(p.idPrisma)}</td>` +
+    `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-family:monospace">${esc(label)}</td>` +
     `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#6b7280">${esc(p.dari)}</td>` +
     `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:${warna};font-weight:${tekan ? 700 : 400}">${esc(p.ke)}</td>` +
     `<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">${Math.round(p.nilaiMm)} mm</td>` +
@@ -356,8 +371,8 @@ export function susunHtml(r: RingkasanSiklus): string {
         `<th style="padding:8px 12px;font-weight:600;text-align:right">Pergeseran</th>` +
         `</tr>`
     );
-    for (const p of r.naik) bagian.push(barisTabel(p, true));
-    for (const p of r.pulih) bagian.push(barisTabel({ ...p, ke: "Normal" }, false));
+    for (const p of r.naik) bagian.push(barisTabel(p, true, labelDi(r, p.idPrisma)));
+    for (const p of r.pulih) bagian.push(barisTabel({ ...p, ke: "Normal" }, false, labelDi(r, p.idPrisma)));
     bagian.push(`</table>`);
   }
 
@@ -371,7 +386,7 @@ export function susunHtml(r: RingkasanSiklus): string {
       const angka = p.nilaiMm === null ? "tidak terbaca" : `${Math.round(p.nilaiMm)} mm`;
       bagian.push(
         `<tr>` +
-          `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;font-family:monospace">${esc(p.idPrisma)}</td>` +
+          `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;font-family:monospace">${esc(labelDi(r, p.idPrisma))}</td>` +
           `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;color:${warna}">${esc(p.tingkat)}</td>` +
           `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;text-align:right;white-space:nowrap;` +
           `${p.nilaiMm === null ? "color:#9ca3af;font-style:italic" : ""}">${esc(angka)}</td>` +
@@ -383,7 +398,7 @@ export function susunHtml(r: RingkasanSiklus): string {
 
   const catatan: string[] = [];
   for (const h of r.hilang) {
-    catatan.push(`Prisma ${esc(h.idPrisma)} gagal ditembak (${h.siklus} siklus beruntun).`);
+    catatan.push(`Prisma ${esc(labelDi(r, h.idPrisma))} gagal ditembak (${h.siklus} siklus beruntun).`);
   }
   // Bukan hiasan: penerima perlu tahu angka itu diukur terhadap apa, terutama
   // kalau acuannya pernah diganti.
@@ -392,7 +407,7 @@ export function susunHtml(r: RingkasanSiklus): string {
       `Acuan R0: sesi ${esc(r.acuanR0)}${r.waktuAcuanR0 ? ` · ${esc(r.waktuAcuanR0)}` : ""}`
     );
   }
-  const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? []);
+  const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? [], r.namaPrisma);
   if (acuanBaru) catatan.push(esc(acuanBaru));
   if (catatan.length > 0) {
     bagian.push(

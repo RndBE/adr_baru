@@ -304,6 +304,37 @@ cek(
   "*[Pulih] Bendungan Uji — siklus 2026-09-15 08:30:00*"
 );
 
+// ── Nama prisma di pesan ─────────────────────────────────────────────────────
+// Kasus 29 Nov 2026: pesan menyebut "P4", website menyebut "DF5". Sesudah slot
+// dipindah, P4 = DF5 dan P5 = DF4 — pembaca WhatsApp bisa salah prisma.
+{
+  const r = ringkasan({
+    naik: [{ idPrisma: "P4", dari: "Normal", ke: "Waspada", nilaiMm: 32.4 }],
+    semua: [
+      { idPrisma: "P4", tingkat: "Waspada", nilaiMm: 32.4 },
+      { idPrisma: "P5", tingkat: "Normal", nilaiMm: 12.9 },
+      { idPrisma: "P9", tingkat: "Normal", nilaiMm: null },
+    ],
+    hilang: [{ idPrisma: "P9", siklus: 3 }],
+    namaPrisma: { P4: "DF5", P5: "DF4", P9: "" },
+  });
+  const teks = susunTeks(r).split("\n");
+  cek("nama: baris kenaikan", teks.find((b) => b.includes("→")), "DF5 (P4) Normal → Waspada  32 mm");
+  cek("nama: daftar seluruh prisma sejajar", teks.filter((b) => /^(DF|P9)/.test(b) && !b.includes("→")), [
+    "DF5 (P4) Waspada    32 mm",
+    "DF4 (P5) Normal     13 mm",
+    "P9       Normal   tidak terbaca",
+  ]);
+  cek("nama: prisma gagal ditembak, nama kosong = slot", teks.includes("Prisma P9 gagal ditembak (3 siklus beruntun)."), true);
+  cek("nama: subjek", subjekPeringatan(r).includes("prisma DF5 (P4)"), true);
+  cek("nama: HTML", susunHtml(r).includes(">DF5 (P4)</td>"), true);
+  cek(
+    "tanpa nama: tetap slot seperti dulu",
+    susunTeks(ringkasan({ naik: [{ idPrisma: "P4", dari: "Normal", ke: "Waspada", nilaiMm: 32.4 }] })).includes("P4   Normal → Waspada"),
+    true
+  );
+}
+
 // ── Fan-out ─────────────────────────────────────────────────────────────────
 
 bersihkanEnv();
