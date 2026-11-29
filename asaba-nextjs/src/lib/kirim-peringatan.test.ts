@@ -13,12 +13,14 @@ import {
   chatIdWhatsapp,
   kirimWhatsapp,
   kirimPeringatan,
+  pesanWaSiklus,
   penerimaEmail,
   subjekPeringatan,
   susunHtml,
   susunTeks,
   susunTeksWa,
   tingkatTerburuk,
+  tujuanGrup,
   tujuanWhatsapp,
   type RingkasanSiklus,
 } from "./kirim-peringatan";
@@ -350,19 +352,55 @@ cek(
   cek("nonaktif: prisma lain tetap biasa", t.includes("DF8 (P8) Waspada    31 mm"), true);
 }
 
-// ── Grup terpisah untuk ringkasan per jam ─────────────────────────────────────
-// 29 Nov 2026: pesan siklus (termasuk gagal ditembak) tetap ke grup alert EWS;
-// grup "Summary Hasil Penembakan (ADR)" hanya menerima ringkasan per jam.
+// ── Empat grup (PDF pembagian grup WhatsApp EWS, 29 Nov 2026) ───────────────
 {
   bersihkanEnv();
   process.env.WHATSAPP_TO = "120363434438029090";
-  cek("penembakan tanpa grup sendiri: tidak jatuh ke grup alert", tujuanWhatsapp("kolam_bpp", "penembakan"), []);
+  cek("geotek tanpa grup sendiri: kosong", tujuanWhatsapp("kolam_bpp", "geotek"), []);
+  cek("ringkasan jam tanpa grup geotek: tidak jatuh ke EWS", tujuanGrup("kolam_bpp", ["geotek"], { cadanganEws: false }), []);
+  cek("prisma hilang tanpa grup geotek/teknis: jatuh ke EWS", tujuanGrup("kolam_bpp", ["geotek", "teknis"]), ["120363434438029090@g.us"]);
   process.env.WHATSAPP_TO_PENEMBAKAN = "120363432535688222@g.us";
-  cek("penembakan: grup sendiri", tujuanWhatsapp("kolam_bpp", "penembakan"), ["120363432535688222@g.us"]);
-  cek("alert: tetap grup alert", tujuanWhatsapp("kolam_bpp"), ["120363434438029090@g.us"]);
+  cek("geotek: nama env lama PENEMBAKAN dipakai", tujuanWhatsapp("kolam_bpp", "geotek"), ["120363432535688222@g.us"]);
+  cek("ews: tetap grup EWS", tujuanWhatsapp("kolam_bpp"), ["120363434438029090@g.us"]);
   process.env.WHATSAPP_TO_PENEMBAKAN_KOLAM_BPP = "120363400000000001";
-  cek("penembakan per site menang", tujuanWhatsapp("kolam_bpp", "penembakan"), ["120363400000000001@g.us"]);
+  cek("geotek per site menang", tujuanWhatsapp("kolam_bpp", "geotek"), ["120363400000000001@g.us"]);
+  process.env.WHATSAPP_TO_GEOTEK = "120363400000000002";
+  cek("geotek: WHATSAPP_TO_GEOTEK didahulukan", tujuanWhatsapp("kolam_bpp", "geotek"), ["120363400000000002@g.us"]);
+  process.env.WHATSAPP_TO_TEKNIS = "120363429972949103";
+  process.env.WHATSAPP_TO_OFFICE = "120363429553268664";
+  cek("Awas: empat grup, tiap grup sekali", tujuanGrup("kolam_bpp", ["ews", "geotek", "teknis", "office"]), [
+    "120363434438029090@g.us",
+    "120363400000000002@g.us",
+    "120363429972949103@g.us",
+    "120363429553268664@g.us",
+  ]);
+  process.env.WHATSAPP_TO_OFFICE = "120363429972949103";
+  cek("dua grup satu chat: dikirim sekali", tujuanGrup("kolam_bpp", ["teknis", "office"]), ["120363429972949103@g.us"]);
   bersihkanEnv();
+}
+
+// Pesan siklus dipisah: tingkat ke EWS (+ Geotek, + semua bila Awas), prisma
+// hilang ke Geotek + Teknis tanpa keterangan sirene.
+{
+  const p = (r: Partial<RingkasanSiklus>) => pesanWaSiklus(ringkasan(r)).map((b) => ({ nama: b.nama, grup: b.grup }));
+  const naikW = { idPrisma: "P4", dari: "Normal" as const, ke: "Waspada" as const, nilaiMm: 31 };
+  const naikA = { idPrisma: "P1", dari: "Siaga" as const, ke: "Awas" as const, nilaiMm: 98 };
+  const hilang = [{ idPrisma: "P6", siklus: 3 }];
+  cek("Waspada: EWS + Geotek", p({ naik: [naikW] }), [{ nama: "tingkat", grup: ["ews", "geotek"] }]);
+  cek("Awas: semua grup", p({ naik: [naikW, naikA] }), [{ nama: "tingkat", grup: ["ews", "geotek", "teknis", "office"] }]);
+  cek("Pulih: EWS + Geotek", p({ pulih: [{ idPrisma: "P4", dari: "Waspada", ke: "Normal", nilaiMm: 10 }] }), [
+    { nama: "tingkat", grup: ["ews", "geotek"] },
+  ]);
+  cek("prisma hilang saja: Geotek + Teknis", p({ hilang }), [{ nama: "prisma hilang", grup: ["geotek", "teknis"] }]);
+  cek("naik + hilang: dua pesan", p({ naik: [naikW], hilang }), [
+    { nama: "tingkat", grup: ["ews", "geotek"] },
+    { nama: "prisma hilang", grup: ["geotek", "teknis"] },
+  ]);
+  const dua = pesanWaSiklus(ringkasan({ naik: [naikW], hilang, keteranganSirene: "Sirene EWS: Waspada" }));
+  cek("pesan tingkat tanpa baris prisma hilang", dua[0].teks.includes("gagal ditembak"), false);
+  cek("pesan tingkat membawa keterangan sirene", dua[0].teks.includes("Sirene EWS: Waspada"), true);
+  cek("pesan prisma hilang membawa baris gagal", dua[1].teks.includes("Prisma P6 gagal ditembak (3 siklus beruntun)."), true);
+  cek("pesan prisma hilang tanpa keterangan sirene dan tanpa tingkat", [dua[1].teks.includes("Sirene"), dua[1].teks.includes("Normal → ")], [false, false]);
 }
 
 // ── Fan-out ─────────────────────────────────────────────────────────────────

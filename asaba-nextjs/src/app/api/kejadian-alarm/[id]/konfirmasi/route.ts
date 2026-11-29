@@ -4,7 +4,7 @@ import { asStatusLabel } from "@/lib/ambang";
 import { getSite } from "@/lib/sites";
 import { perluKonfirmasi, teksKonfirmasi } from "@/lib/aturan-kejadian";
 import { posisiPrismaSekarang, sekarangDb, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
-import { kirimKabar } from "@/lib/kirim-peringatan";
+import { GRUP_TINDAK_LANJUT, kirimKabar } from "@/lib/kirim-peringatan";
 import { bacaId, gagal, namaOperator, tolakAksesKejadian } from "@/lib/api-kejadian";
 
 /**
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ews,
     });
     after(async () => {
-      console.log(`[kejadian] #${id} kabar konfirmasi: ${await kirimKabar(k.site, teks)}`);
+      console.log(`[kejadian] #${id} kabar konfirmasi: ${await kirimKabar(k.site, teks, GRUP_TINDAK_LANJUT)}`);
     });
 
     return NextResponse.json({ success: true, ews });

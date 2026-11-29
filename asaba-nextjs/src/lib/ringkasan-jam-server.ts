@@ -60,7 +60,7 @@ export async function jalankanRingkasanJam(sekarang: Date = sekarangDb()): Promi
   const site = await prisma.site.findMany({ where: { aktif: true }, select: { slug: true } });
   const hasil: HasilRingkasanJam[] = [];
   for (const { slug } of site) {
-    if (tujuanWhatsapp(slug, "penembakan").length === 0) continue;
+    if (tujuanWhatsapp(slug, "geotek").length === 0) continue;
 
     // Klaim jam ini. 0 baris = sudah diproses panggilan sebelumnya.
     const klaim = await prisma.$executeRaw`
@@ -180,7 +180,7 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   });
   if (!teks) return { site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: running.length, jumlahPrisma };
 
-  const kirim = await kirimTeksWhatsapp(site, teks, "penembakan");
+  const kirim = await kirimTeksWhatsapp(site, teks, "geotek", { cadanganEws: false });
   return kirim.ok
     ? { site, jam: jamMulai, hasil: "dikirim", jumlahRunning: running.length, jumlahPrisma }
     : { site, jam: jamMulai, hasil: "gagal", jumlahRunning: running.length, jumlahPrisma, galat: kirim.galat.slice(0, 250) };

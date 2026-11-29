@@ -611,40 +611,108 @@ export function chatIdWhatsapp(mentah: string): string | null {
 }
 
 /**
- * Jenis pesan WhatsApp, menentukan grup tujuannya.
+ * Grup WhatsApp tujuan, menurut siapa yang harus bertindak (dokumen
+ * "Permintaan website: pembagian grup WhatsApp EWS", 29 Nov 2026).
  *
- * - "alert": SEMUA pesan siklus (naik, pulih, prisma gagal ditembak) dan tindak
- *   lanjutnya (dikonfirmasi, diverifikasi, bunyi dimatikan, acuan baru) — grup
- *   piket (WHATSAPP_TO).
- * - "penembakan": ringkasan per jam hasil penembakan (src/lib/ringkasan-jam.ts)
- *   — grup "Summary Hasil Penembakan (ADR)" (WHATSAPP_TO_PENEMBAKAN).
- *
- * 29 Nov 2026: pesan gagal ditembak sempat dikirim ke grup Summary, lalu
- * dikembalikan ke grup alert atas permintaan; grup Summary kini hanya berisi
- * ringkasan per jam.
+ * - "ews"    — ADR Kolam BPP · EWS Peringatan (WHATSAPP_TO). Hanya pesan yang
+ *              menuntut tindakan: naik/pulih tingkat, dikonfirmasi,
+ *              diverifikasi, acuan baru, sirene disenyapkan.
+ * - "geotek" — ADR Kolam BPP · Geoteknik Data & Analisis (WHATSAPP_TO_GEOTEK,
+ *              nama lamanya WHATSAPP_TO_PENEMBAKAN). Salinan pesan EWS,
+ *              ringkasan per jam, prisma hilang, perubahan setelan.
+ * - "teknis" — ADR Kolam BPP · Teknis RTS & Logger (WHATSAPP_TO_TEKNIS).
+ *              Prisma hilang, perubahan setelan, dan Awas.
+ * - "office" — ADR Kolam BPP · Office Ringkasan (WHATSAPP_TO_OFFICE). Awas,
+ *              dan verifikasi kejadian Awas.
  */
-export type JenisPesanWa = "alert" | "penembakan";
+export type GrupWa = "ews" | "geotek" | "teknis" | "office";
 
-/**
- * Tujuan WhatsApp untuk sebuah site. Aturan kuncinya sama dengan kanal lain.
- *
- * Tujuan "penembakan" TIDAK jatuh ke grup alert bila belum disetel: ringkasan
- * per jam bukan alarm, dan tanpa grupnya sendiri lebih baik tidak dikirim
- * daripada meramaikan grup piket.
- */
-export function tujuanWhatsapp(site: string, jenis: JenisPesanWa = "alert"): string[] {
-  const kunci = kunciSite(site);
-  const mentah =
-    jenis === "penembakan"
-      ? process.env[`WHATSAPP_TO_PENEMBAKAN_${kunci}`] || process.env.WHATSAPP_TO_PENEMBAKAN || ""
-      : process.env[`WHATSAPP_TO_${kunci}`] || process.env.WHATSAPP_TO || "";
-  const terlihat = new Set<string>();
+/** Tindak lanjut alarm: konfirmasi, verifikasi, acuan baru, senyap malam. */
+export const GRUP_TINDAK_LANJUT: readonly GrupWa[] = ["ews", "geotek"];
+/** Prisma hilang dan perubahan setelan dari website (mis. prisma dinonaktifkan). */
+export const GRUP_GEOTEK_TEKNIS: readonly GrupWa[] = ["geotek", "teknis"];
+/** Awas: wajib sampai ke semua grup. */
+export const GRUP_SEMUA: readonly GrupWa[] = ["ews", "geotek", "teknis", "office"];
+
+/** Nama env tiap grup, urut prioritas. Tiap nama boleh diberi akhiran site. */
+const ENV_GRUP: Record<GrupWa, readonly string[]> = {
+  ews: ["WHATSAPP_TO"],
+  geotek: ["WHATSAPP_TO_GEOTEK", "WHATSAPP_TO_PENEMBAKAN"],
+  teknis: ["WHATSAPP_TO_TEKNIS"],
+  office: ["WHATSAPP_TO_OFFICE"],
+};
+
+function uraiTujuan(mentah: string, terlihat = new Set<string>()): string[] {
   const hasil: string[] = [];
   for (const bagian of mentah.split(/[,;\s]+/)) {
     const chatId = chatIdWhatsapp(bagian);
     if (!chatId || terlihat.has(chatId)) continue;
     terlihat.add(chatId);
     hasil.push(chatId);
+  }
+  return hasil;
+}
+
+/**
+ * Tujuan WhatsApp satu grup untuk sebuah site. Aturan kuncinya sama dengan
+ * kanal lain: env berakhiran site menang atas yang umum. Grup yang belum
+ * disetel menghasilkan daftar kosong — tidak jatuh ke grup lain di sini.
+ */
+export function tujuanWhatsapp(site: string, grup: GrupWa = "ews"): string[] {
+  const kunci = kunciSite(site);
+  for (const nama of ENV_GRUP[grup]) {
+    const mentah = process.env[`${nama}_${kunci}`] || process.env[nama] || "";
+    if (mentah.trim()) return uraiTujuan(mentah);
+  }
+  return [];
+}
+
+/**
+ * Gabungan tujuan beberapa grup, tiap chat sekali.
+ *
+ * `cadanganEws`: bila TIDAK SATU PUN grup itu disetel, kirim ke grup EWS.
+ * Pesan prisma hilang dan perubahan setelan dulu masuk grup EWS; site yang
+ * belum punya grup Geotek/Teknis tidak boleh kehilangannya diam-diam. Ringkasan
+ * per jam mematikannya: itu bukan alarm, dan tanpa grupnya sendiri lebih baik
+ * tidak dikirim daripada meramaikan grup piket.
+ */
+export function tujuanGrup(
+  site: string,
+  grup: readonly GrupWa[],
+  opsi: { cadanganEws?: boolean } = {}
+): string[] {
+  const terlihat = new Set<string>();
+  const hasil = grup.flatMap((g) => tujuanWhatsapp(site, g).filter((c) => !terlihat.has(c) && terlihat.add(c)));
+  if (hasil.length === 0 && (opsi.cadanganEws ?? true) && !grup.includes("ews")) {
+    return tujuanWhatsapp(site, "ews");
+  }
+  return hasil;
+}
+
+/**
+ * Pesan WhatsApp satu siklus, dipisah menurut grup tujuannya.
+ *
+ * Tingkat (naik/pulih) dan prisma hilang dulu satu pesan ke grup piket. Grup
+ * EWS hanya untuk pesan yang menuntut tindakan, jadi prisma hilang dipisah ke
+ * Geotek dan Teknis — tanpa keterangan sirene, yang tetap di pesan tingkat.
+ * Awas ke semua grup; Waspada/Siaga dan Pulih ke EWS dan Geotek.
+ */
+export function pesanWaSiklus(r: RingkasanSiklus): Array<{ nama: string; grup: readonly GrupWa[]; teks: string }> {
+  const adaTingkat = r.naik.length > 0 || r.pulih.length > 0;
+  const hasil: Array<{ nama: string; grup: readonly GrupWa[]; teks: string }> = [];
+  if (adaTingkat) {
+    hasil.push({
+      nama: "tingkat",
+      grup: tingkatTerburuk(r) === "Awas" ? GRUP_SEMUA : GRUP_TINDAK_LANJUT,
+      teks: susunTeksWa(r.hilang.length > 0 ? { ...r, hilang: [] } : r),
+    });
+  }
+  if (r.hilang.length > 0) {
+    hasil.push({
+      nama: "prisma hilang",
+      grup: GRUP_GEOTEK_TEKNIS,
+      teks: susunTeksWa({ ...r, naik: [], pulih: [], keteranganSirene: null }),
+    });
   }
   return hasil;
 }
@@ -660,7 +728,9 @@ export function tujuanWhatsapp(site: string, jenis: JenisPesanWa = "alert"): str
  */
 export function susunTeksWa(r: RingkasanSiklus): string {
   const terburuk = tingkatTerburuk(r);
-  const tanda = terburuk ?? (r.pulih.length > 0 ? "Pulih" : null);
+  // Pesan prisma hilang kini berdiri sendiri (pesanWaSiklus) dan masuk grup
+  // Geotek/Teknis: diberi penanda juga supaya terbaca dari daftar chat.
+  const tanda = terburuk ?? (r.pulih.length > 0 ? "Pulih" : r.hilang.length > 0 ? "Prisma hilang" : null);
   const isi = susunTeks(r);
   const [pertama, ...sisa] = isi.split("\n");
   return [`*${tanda ? `[${tanda}] ` : ""}${pertama}*`, ...sisa].join("\n");
@@ -719,15 +789,40 @@ async function kirimSatuWa(
   }
 }
 
+/**
+ * Pesan siklus ke WhatsApp, satu pesan per grup tujuan (pesanWaSiklus).
+ *
+ * Hasilnya hasil pesan PERTAMA — pesan tingkat bila ada. Itulah yang dicatat
+ * sebagai "terkirim" di log_peringatan, yang barisnya memang perubahan
+ * tingkat. Kegagalan pesan prisma hilang tetap disebut di catatan/galat.
+ */
 export async function kirimWhatsapp(site: string, r: RingkasanSiklus): Promise<HasilKirim> {
-  return kirimTeksWhatsapp(site, susunTeksWa(r));
+  const bagian = pesanWaSiklus(r);
+  if (bagian.length === 0) return kirimTeksWhatsapp(site, susunTeksWa(r));
+  const hasil = await Promise.all(bagian.map((b) => kirimTeksWhatsapp(site, b.teks, b.grup)));
+  const [utama, ...lain] = hasil;
+  const keluhan = lain
+    .map((h, i) => {
+      const nama = bagian[i + 1].nama;
+      if (!h.ok) return h.mati ? null : `${nama}: ${h.galat}`;
+      return h.catatan ? `${nama}: ${h.catatan}` : null;
+    })
+    .filter((x): x is string => x !== null);
+  if (keluhan.length === 0) return utama;
+  if (utama.ok) return { ok: true, catatan: [utama.catatan, ...keluhan].filter(Boolean).join(" | ").slice(0, 200) };
+  return { ...utama, galat: [utama.galat, ...keluhan].join(" | ").slice(0, 200) };
 }
 
-/** Teks bebas ke tujuan WhatsApp site — dipakai juga oleh pesan konfirmasi/verifikasi. */
+/**
+ * Teks bebas ke grup WhatsApp site — dipakai juga oleh kabar konfirmasi,
+ * verifikasi, dan ringkasan per jam. `grup` satu grup atau beberapa
+ * (tujuanGrup); bawaannya grup EWS.
+ */
 export async function kirimTeksWhatsapp(
   site: string,
   teks: string,
-  jenis: JenisPesanWa = "alert"
+  grup: GrupWa | readonly GrupWa[] = "ews",
+  opsi: { cadanganEws?: boolean } = {}
 ): Promise<HasilKirim> {
   const url = (process.env.WHATSAPP_API_URL || "").replace(/\/+$/, "");
   const key = process.env.WHATSAPP_API_KEY;
@@ -735,7 +830,7 @@ export async function kirimTeksWhatsapp(
     return { ok: false, galat: "WHATSAPP_API_URL/WHATSAPP_API_KEY belum disetel", mati: true };
   }
 
-  const tujuan = tujuanWhatsapp(site, jenis);
+  const tujuan = tujuanGrup(site, typeof grup === "string" ? [grup] : grup, opsi);
   if (tujuan.length === 0) {
     return { ok: false, galat: `WhatsApp untuk site "${site}" belum disetel`, mati: true };
   }
@@ -822,11 +917,12 @@ export async function kirimPeringatan(
 /**
  * Kabar singkat tindak lanjut alarm (konfirmasi, verifikasi) ke WhatsApp dan
  * Telegram site — tanpa email: ini catatan penanganan, bukan peringatan baru.
- * Tidak pernah melempar; hasilnya hanya untuk dicatat di log.
+ * `grup` = grup WhatsApp tujuan (GrupWa). Tidak pernah melempar; hasilnya
+ * hanya untuk dicatat di log.
  */
-export async function kirimKabar(site: string, teks: string): Promise<string> {
+export async function kirimKabar(site: string, teks: string, grup: readonly GrupWa[]): Promise<string> {
   const [whatsapp, telegram] = await Promise.all([
-    kirimTeksWhatsapp(site, teks),
+    kirimTeksWhatsapp(site, teks, grup),
     kirimTelegram(site, teks.replace(/\*/g, "")),
   ]);
   const terpasang = [

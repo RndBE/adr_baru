@@ -4,7 +4,7 @@ import { asStatusLabel } from "@/lib/ambang";
 import { getSite } from "@/lib/sites";
 import { bolehVerifikasi, teksVerifikasi, validasiVerifikasi } from "@/lib/aturan-kejadian";
 import { sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
-import { kirimKabar } from "@/lib/kirim-peringatan";
+import { GRUP_TINDAK_LANJUT, kirimKabar } from "@/lib/kirim-peringatan";
 import { bacaId, gagal, namaOperator, tolakAksesKejadian } from "@/lib/api-kejadian";
 
 /**
@@ -62,8 +62,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       oleh,
       waktu: teksWaktuDb(waktu) ?? "",
     });
+    // Kejadian Awas juga sampai ke grup Office: di sana Awas dikabarkan, dan
+    // hasil verifikasinya harus menyusul ke tempat yang sama.
+    const grup = asStatusLabel(k.tingkat_puncak) === "Awas" ? [...GRUP_TINDAK_LANJUT, "office" as const] : GRUP_TINDAK_LANJUT;
     after(async () => {
-      console.log(`[kejadian] #${id} kabar verifikasi: ${await kirimKabar(k.site, teks)}`);
+      console.log(`[kejadian] #${id} kabar verifikasi: ${await kirimKabar(k.site, teks, grup)}`);
     });
 
     return NextResponse.json({ success: true });

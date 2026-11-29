@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { kunciApiCocok } from "@/lib/kunci-api";
 import { jalankanSenyapMalam } from "@/lib/kejadian-alarm";
-import { kirimKabar } from "@/lib/kirim-peringatan";
+import { GRUP_TINDAK_LANJUT, kirimKabar } from "@/lib/kirim-peringatan";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     if (dibungkam.length > 0) {
       after(async () => {
         for (const d of dibungkam) {
-          console.log(`[peringatan][senyap-malam] #${d.id} kabar: ${await kirimKabar(d.site, d.teks)}`);
+          console.log(`[peringatan][senyap-malam] #${d.id} kabar: ${await kirimKabar(d.site, d.teks, GRUP_TINDAK_LANJUT)}`);
         }
       });
     }

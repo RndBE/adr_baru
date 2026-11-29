@@ -4,7 +4,7 @@ import { getSite } from "@/lib/sites";
 import { asStatusLabel } from "@/lib/ambang";
 import { tingkatSite } from "@/lib/ews";
 import { labelPrisma } from "@/lib/label-prisma";
-import { kirimKabar } from "@/lib/kirim-peringatan";
+import { GRUP_GEOTEK_TEKNIS, kirimKabar } from "@/lib/kirim-peringatan";
 import { gagal, namaOperator, tolakAksesKejadian } from "@/lib/api-kejadian";
 import { sekarangDb, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { nonaktifPadaSite, riwayatNonaktif } from "@/lib/prisma-nonaktif";
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
     });
     console.log(`[prisma-nonaktif] ${site} ${idPrisma}: dinonaktifkan oleh ${oleh} s.d. ${teksWaktuDb(sampai)} (${alasan}), ews=${ews}`);
     after(async () => {
-      console.log(`[prisma-nonaktif] ${site} ${idPrisma} kabar: ${await kirimKabar(site, teks)}`);
+      console.log(`[prisma-nonaktif] ${site} ${idPrisma} kabar: ${await kirimKabar(site, teks, GRUP_GEOTEK_TEKNIS)}`);
     });
     return NextResponse.json({ success: true, data: { id: baru.id, sampai: teksWaktuDb(sampai), ews } });
   } catch (e) {
@@ -130,7 +130,7 @@ export async function DELETE(req: NextRequest) {
     const teks = teksDiaktifkan({ namaSite: cfg.nama, label: labelPrisma(n.id_prisma, target?.nama_prisma), oleh });
     console.log(`[prisma-nonaktif] ${n.site} ${n.id_prisma}: diaktifkan lagi oleh ${oleh}`);
     after(async () => {
-      console.log(`[prisma-nonaktif] ${n.site} ${n.id_prisma} kabar: ${await kirimKabar(n.site, teks)}`);
+      console.log(`[prisma-nonaktif] ${n.site} ${n.id_prisma} kabar: ${await kirimKabar(n.site, teks, GRUP_GEOTEK_TEKNIS)}`);
     });
     return NextResponse.json({ success: true });
   } catch (e) {

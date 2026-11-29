@@ -15,7 +15,7 @@ import { tingkatSite } from "@/lib/ews";
 import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { type AcuanBaru, acuanTerbaru, catatanAcuanBaru, teksAcuanBaru } from "@/lib/aturan-acuan";
 import { catatKejadian, sekarangDb, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
-import { kirimKabar } from "@/lib/kirim-peringatan";
+import { GRUP_TINDAK_LANJUT, kirimKabar } from "@/lib/kirim-peringatan";
 import { petaNamaPrisma } from "@/lib/label-prisma";
 
 export interface AcuanBerlaku {
@@ -278,7 +278,7 @@ export async function tetapkanAcuanPrisma(o: {
 /** Kirim kabar acuan baru, lalu tandai baris riwayatnya terkirim. Tidak pernah melempar. */
 export async function kabarkanAcuanBaru(site: string, hasil: HasilAcuanBaru): Promise<string> {
   try {
-    const status = await kirimKabar(site, hasil.teks);
+    const status = await kirimKabar(site, hasil.teks, GRUP_TINDAK_LANJUT);
     if (hasil.idLogPeringatan !== null) {
       const ok = /=ok\b/.test(status);
       await prisma.logPeringatan.update({
