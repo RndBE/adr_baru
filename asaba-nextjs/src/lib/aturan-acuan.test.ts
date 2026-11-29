@@ -3,7 +3,7 @@
  * Jalankan: npx tsx src/lib/aturan-acuan.test.ts
  */
 import assert from "node:assert/strict";
-import { acuanTerbaru, catatanAcuanBaru, teksAcuanBaru, teksAcuanPrisma, type AcuanBaru } from "./aturan-acuan";
+import { acuanTerbaru, acuanUntuk, catatanAcuanBaru, teksAcuanBaru, teksAcuanPrisma, type AcuanBaru } from "./aturan-acuan";
 import { naikSesudahKonfirmasi, tingkatTercakup } from "./aturan-kejadian";
 
 // ── Acuan terbaru per prisma ────────────────────────────────────────────────
@@ -15,6 +15,21 @@ const peta = acuanTerbaru([
 assert.equal(peta.get("P2")?.tanda, "baru", "id terbesar yang berlaku");
 assert.equal(peta.get("P1")?.tanda, "satu");
 assert.equal(peta.has("P3"), false, "prisma tanpa acuan baru tetap terhadap R0");
+
+// ── Acuan yang berlaku untuk satu running ───────────────────────────────────
+// Kolam BPP 29 Nov 2026: DF5 (P4) dibidik ulang dari tembakan sesi 16:41:17.
+// Sesi itu sendiri dan sebelumnya tetap terhadap R0; sesi 16:51:30 dan
+// sesudahnya terhadap acuan baru.
+const daftarAcuan = [
+  { id: 10, idPrisma: "P4", waktuSesi: "2026-11-29 16:41:17" },
+  { id: 12, idPrisma: "P4", waktuSesi: "2026-11-30 08:00:00" },
+  { id: 11, idPrisma: "P2", waktuSesi: "2026-11-29 10:00:00" },
+];
+assert.equal(acuanUntuk(daftarAcuan, "P4", "2026-11-29 14:01:16"), undefined, "sebelum acuan baru: R0");
+assert.equal(acuanUntuk(daftarAcuan, "P4", "2026-11-29 16:41:17"), undefined, "sesi tembakan acuan itu sendiri: R0");
+assert.equal(acuanUntuk(daftarAcuan, "P4", "2026-11-29 16:51:30")?.id, 10, "sesi sesudahnya: acuan baru");
+assert.equal(acuanUntuk(daftarAcuan, "P4", "2026-11-30 09:00:00")?.id, 12, "acuan baru berikutnya menggantikan");
+assert.equal(acuanUntuk(daftarAcuan, "P1", "2026-11-30 09:00:00"), undefined, "prisma lain tidak ikut");
 
 // ── Baris kaki pesan siklus ─────────────────────────────────────────────────
 assert.equal(teksAcuanPrisma([]), null);

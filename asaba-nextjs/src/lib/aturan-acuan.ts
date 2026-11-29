@@ -37,6 +37,26 @@ export function acuanTerbaru<T extends AcuanTercatat>(daftar: readonly T[]): Map
 }
 
 /**
+ * Acuan baru yang berlaku untuk prisma ini pada running yang dimulai
+ * `waktuSesi` ("YYYY-MM-DD HH:mm:ss"): yang sesi tembakannya LEBIH AWAL dari
+ * running itu, dan di antaranya yang terbaru (id terbesar). Undefined berarti
+ * running itu dihitung terhadap R0. Aturan yang sama dengan acuanBerlaku() di
+ * acuan-prisma.ts, untuk pemanggil yang membaca banyak running sekaligus.
+ */
+export function acuanUntuk<T extends AcuanTercatat & { waktuSesi: string }>(
+  daftar: readonly T[],
+  idPrisma: string,
+  waktuSesi: string
+): T | undefined {
+  let pilih: T | undefined;
+  for (const a of daftar) {
+    if (a.idPrisma !== idPrisma || !(a.waktuSesi < waktuSesi)) continue;
+    if (!pilih || a.id > pilih.id) pilih = a;
+  }
+  return pilih;
+}
+
+/**
  * Baris kaki pesan siklus: prisma mana yang angkanya diukur terhadap acuan
  * baru, bukan terhadap R0. Null bila tidak ada.
  */

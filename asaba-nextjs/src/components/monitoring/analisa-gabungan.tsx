@@ -14,7 +14,7 @@ import {
 import { Download, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmt, fmtSelisih } from "./format";
-import { fmtTick, fmtWaktuPenuh } from "./prism-history";
+import { fmtTick, fmtWaktuPenuh, keMs } from "./prism-history";
 import { cariSvgRecharts, svgKePng } from "@/lib/grafik-ke-png";
 import {
   buatExcelAnalisaGabungan,
@@ -26,9 +26,12 @@ import { WARNA_STATUS, statusTerburuk, type AmbangSite, type StatusLabel } from 
 import type { PrismaRingkas } from "./derive";
 import {
   gabungkanPrisma,
+  kunciGaris,
+  MIN_TERLEWAT_PUTUS,
   olahRentang,
   selisihArah,
   seriGabungan,
+  siapkanGaris,
   type BasisGabungan,
   type PrismaRentang,
   type RingkasanGabungan,
@@ -74,7 +77,7 @@ const BASIS: { id: BasisGabungan; label: string; judul: string }[] = [
   {
     id: "akhir",
     label: "Keadaan di akhir rentang",
-    judul: "Pembacaan terakhir tiap prisma, diukur dari acuan R0",
+    judul: "Pembacaan terakhir tiap prisma, diukur dari acuannya (R0, atau acuan baru bila arah bidiknya diperbarui)",
   },
   {
     id: "selama",
@@ -232,7 +235,7 @@ function DenahVektor({
 /**
  * Isi tooltip: SEMUA prisma terpilih, urut seperti legenda. Prisma yang tidak
  * terbaca pada titik waktu itu ditulis "—", bukan dihilangkan — garisnya
- * disambung melewati titik itu (connectNulls), jadi tanpa tanda ini angka di
+ * disambung melewati titik itu (utuh atau putus-putus), jadi tanpa tanda ini angka di
  * garis bisa disangka bacaan sungguhan. Nilai diberi satuan mm.
  */
 function TipGabungan({
@@ -344,7 +347,7 @@ export function AnalisaGabungan({
   const [basis, setBasis] = useState<BasisGabungan>("akhir");
   /** Garis rata-rata antar-prisma di grafik sepanjang rentang. Bawaan tampil. */
   const [tampilRata, setTampilRata] = useState(true);
-  const { ringkas, seri: seriBasis } = useMemo(
+  const { ringkas, seri: seriBasis, acuanBaru } = useMemo(
     () => olahRentang(prisma, basis, ambang),
     [prisma, basis, ambang]
   );
@@ -370,7 +373,25 @@ export function AnalisaGabungan({
     const peta = new Map(seriBasis.map((s) => [s.id, s.seri]));
     return seriGabungan(dipakai.map((p) => ({ id: p.id, nama: p.nama, seri: peta.get(p.id) ?? [] })));
   }, [hasil, seriBasis]);
+  /** Baris grafik: nilai asli + kunci garis utuh/putus-putus (siapkanGaris). */
+  const barisGrafik = useMemo(() => siapkanGaris(seri), [seri]);
+  const tengahGrafik =
+    barisGrafik.length > 0
+      ? ((barisGrafik[0].ts as number) + (barisGrafik[barisGrafik.length - 1].ts as number)) / 2
+      : 0;
+  const adaPutus = useMemo(
+    () => seri.prisma.some((p) => barisGrafik.some((b) => typeof b[kunciGaris(p.kunci).putus] === "number")),
+    [seri, barisGrafik]
+  );
 
+  // Acuan baru prisma TERPILIH yang dipakai di rentang ini: catatan di bawah
+  // grafik, dan garis penanda bagi yang acuannya berganti di dalam rentang.
+  const acuanTerpilih = useMemo(() => {
+    const dipakai = new Set((hasil?.dipakai ?? []).map((p) => p.id));
+    return acuanBaru
+      .filter((a) => dipakai.has(a.idPrisma))
+      .map((a) => ({ ...a, ts: keMs(a.waktuTembakan) }));
+  }, [acuanBaru, hasil]);
 
   // Garis Waspada di grafik mengikuti aturan alarm: ambang site ditambah
   // toleransi alat tiap prisma (makin jauh prismanya, makin besar). Satu prisma
@@ -586,7 +607,7 @@ export function AnalisaGabungan({
         </button>
         <p className="min-w-0 flex-1 text-[11.5px] leading-snug text-(--ink-3)">
           {akhir
-            ? "Diukur dari acuan R0, jadi sebanding dengan ambang bahaya site."
+            ? "Diukur dari acuan R0 (atau acuan baru prisma itu), jadi sebanding dengan ambang bahaya site."
             : "Selisih posisi antara awal dan akhir rentang. Ambang pergeseran TIDAK dipakai di sini — ambang itu untuk jarak total dari R0, bukan untuk gerak dalam satu jendela. Yang dinilai hanya lajunya."}
         </p>
       </div>
@@ -703,7 +724,15 @@ export function AnalisaGabungan({
               </p>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <p className="text-[11.5px] text-(--ink-3)">
-                  {seri.baris.length} titik · {akhir ? "jarak dari acuan R0" : "gerak dari awal rentang"}, mm
+                  {seri.baris.length} titik ·{" "}
+                  {akhir
+                    ? acuanTerpilih.length
+                      ? "jarak dari acuan (R0 / acuan baru)"
+                      : "jarak dari acuan R0"
+                    : acuanTerpilih.some((a) => a.gantiDiRentang)
+                      ? "gerak dari awal rentang / acuan baru"
+                      : "gerak dari awal rentang"}
+                  , mm
                   {` · ${KETERANGAN_RAPAT[interval]}`}
                 </p>
                 {/* Garis rata-rata bisa disembunyikan supaya garis tiap prisma
@@ -730,7 +759,7 @@ export function AnalisaGabungan({
               <>
                 <div className="mt-2" ref={refGrafik}>
                   <ResponsiveContainer width="100%" height={288}>
-                    <LineChart data={seri.baris} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
+                    <LineChart data={barisGrafik} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
                       <CartesianGrid stroke="var(--line)" vertical={false} />
                       <XAxis
                         dataKey="ts"
@@ -778,42 +807,95 @@ export function AnalisaGabungan({
                           }}
                         />
                       )}
-                      {seri.prisma.map((p, i) => (
-                        <Line
-                          key={p.kunci}
-                          type="monotone"
-                          dataKey={p.kunci}
-                          stroke={warnaSeri(i)}
-                          strokeWidth={1.25}
-                          strokeOpacity={0.85}
-                          dot={false}
-                          activeDot={{ r: 3.5 }}
-                          isAnimationActive={false}
-                          // Disambung melewati running yang prisma ini tidak
-                          // terbaca: garis yang putus-putus menyisakan potongan
-                          // pendek yang terbaca seperti lonjakan (diminta 29 Nov
-                          // 2026). Titik yang hilang tetap tidak digambar.
-                          connectNulls
-                        />
-                      ))}
+                      {/* Penanda acuan baru: titik SESUDAH garis ini diukur dari
+                          posisi baru prisma itu (Perbarui arah bidik), bukan
+                          dari R0 — lompatan garisnya di sini pergantian acuan,
+                          bukan gerakan. */}
+                      {acuanTerpilih
+                        .filter((a) => a.gantiDiRentang && a.ts !== null)
+                        .map((a) => (
+                          <ReferenceLine
+                            key={`acuan-${a.idAcuan}`}
+                            x={a.ts!}
+                            stroke="var(--ink-3)"
+                            strokeDasharray="2 3"
+                            label={{
+                              value: `Acuan baru ${a.nama.replace(/_/g, " ")}`,
+                              // Teksnya di sisi yang lebih lapang, supaya
+                              // penanda dekat tepi grafik tidak terpotong.
+                              position: a.ts! > tengahGrafik ? "insideTopRight" : "insideTopLeft",
+                              fill: "var(--ink-2)",
+                              fontSize: 10.5,
+                              fontFamily: FONT_MONO,
+                            }}
+                          />
+                        ))}
+                      {/* Tiap prisma = tiga garis (siapkanGaris): dua kunci utuh
+                          yang bergantian per potongan, dan satu putus-putus
+                          untuk celah panjang dan pergantian acuan. Celah pendek
+                          tetap disambung utuh — garis yang terputus-putus
+                          menyisakan potongan pendek yang terbaca seperti
+                          lonjakan (diminta 29 Nov 2026). */}
+                      {seri.prisma.flatMap((p, i) => {
+                        const k = kunciGaris(p.kunci);
+                        const umum = {
+                          stroke: warnaSeri(i),
+                          strokeWidth: 1.25,
+                          dot: false,
+                          isAnimationActive: false,
+                          connectNulls: false,
+                          legendType: "none" as const,
+                        };
+                        return [
+                          <Line key={k.utuhA} {...umum} type="monotone" dataKey={k.utuhA} strokeOpacity={0.85} activeDot={{ r: 3.5 }} />,
+                          <Line key={k.utuhB} {...umum} type="monotone" dataKey={k.utuhB} strokeOpacity={0.85} activeDot={{ r: 3.5 }} />,
+                          <Line key={k.putus} {...umum} type="linear" dataKey={k.putus} strokeOpacity={0.6} strokeDasharray="3 4" activeDot={false} />,
+                        ];
+                      })}
                       {/* Rata-rata digambar terakhir supaya berada di atas seri
                           prisma, dan tebal supaya terbaca sebagai ringkasan —
                           bukan sebagai prisma kesekian. */}
-                      {tampilRata && (
-                        <Line
-                          type="monotone"
-                          dataKey="rata"
-                          stroke="var(--ink)"
-                          strokeWidth={2.5}
-                          dot={false}
-                          activeDot={{ r: 4.5 }}
-                          isAnimationActive={false}
-                          connectNulls
-                        />
-                      )}
+                      {tampilRata &&
+                        (() => {
+                          const k = kunciGaris("rata");
+                          const umum = {
+                            stroke: "var(--ink)",
+                            strokeWidth: 2.5,
+                            dot: false,
+                            isAnimationActive: false,
+                            connectNulls: false,
+                            legendType: "none" as const,
+                          };
+                          return [
+                            <Line key={k.utuhA} {...umum} type="monotone" dataKey={k.utuhA} activeDot={{ r: 4.5 }} />,
+                            <Line key={k.utuhB} {...umum} type="monotone" dataKey={k.utuhB} activeDot={{ r: 4.5 }} />,
+                            <Line key={k.putus} {...umum} type="linear" dataKey={k.putus} strokeWidth={1.75} strokeOpacity={0.6} strokeDasharray="4 4" activeDot={false} />,
+                          ];
+                        })()}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
+                {acuanTerpilih.length > 0 && (
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
+                    Acuan baru (arah bidik diperbarui):{" "}
+                    {acuanTerpilih.map((a, i) => (
+                      <span key={a.idAcuan}>
+                        {i > 0 && " · "}
+                        <span className="font-medium text-(--ink-2)">{a.nama.replace(/_/g, " ")}</span>
+                        {a.ts !== null && <> sejak {fmtWaktuPenuh(a.ts, { detik: false })}</>}
+                        {a.geserDiterimaMm !== null && <> (pergeseran {fmt(a.geserDiterimaMm, 1)} mm diterima)</>}
+                      </span>
+                    ))}
+                    . Running sebelumnya diukur dari R0, sesudahnya dari posisi baru itu — sama dengan alarm.
+                    {!akhir && " Pada gerak dari awal rentang, gerak sesudah acuan baru dihitung dari acuan baru itu."}
+                  </p>
+                )}
+                {adaPutus && (
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
+                    Garis putus-putus: prisma tidak terbaca {MIN_TERLEWAT_PUTUS} running berturut-turut atau
+                    lebih, atau acuannya berganti. Tidak ada bacaan di sepanjang garis itu.
+                  </p>
+                )}
                 {akhir && garisWaspada?.perPrisma && (
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
                     Ambang Waspada tiap prisma (ambang site + toleransi alat menurut jaraknya, mm):{" "}

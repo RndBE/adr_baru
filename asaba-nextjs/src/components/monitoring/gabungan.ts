@@ -253,7 +253,22 @@ export interface BarisSeriGabungan {
   jumlah: number;
   /** Seluruh prisma terpilih terbaca pada running ini. */
   lengkap: boolean;
+  /**
+   * `p0`, `p1`, … = nilai prisma (null bila tidak terbaca), dan
+   * `p0_acuan`, … = acuan_prisma.id yang dipakai nilai itu (null = R0).
+   */
   [kunci: string]: number | boolean | null;
+}
+
+/** Kunci baris tempat acuan sebuah prisma pada running itu disimpan. */
+export function kunciAcuan(kunci: string): string {
+  return `${kunci}_acuan`;
+}
+
+/** id acuan_prisma dari jawaban API; null = R0. */
+function idAcuan(v: unknown): number | null {
+  const n = Number(v);
+  return v === null || v === undefined || !Number.isFinite(n) || n <= 0 ? null : n;
 }
 
 export interface SeriGabungan {
@@ -292,7 +307,7 @@ export const TOLERANSI_RUNNING_MS = 10 * 60_000;
  * disebut di layar.
  */
 export function seriGabungan(
-  terpilih: Array<{ id: string; nama: string; seri?: { t: unknown; mm: unknown }[] }>
+  terpilih: Array<{ id: string; nama: string; seri?: { t: unknown; mm: unknown; acuan?: unknown }[] }>
 ): SeriGabungan {
   const prisma: PrismaSeri[] = terpilih.map((p, i) => ({
     // Kunci dari indeks, bukan dari nama: nama prisma datang dari DB dan boleh
@@ -303,14 +318,14 @@ export function seriGabungan(
     nama: p.nama,
   }));
 
-  type Titik = { ts: number; kunci: string; mm: number };
+  type Titik = { ts: number; kunci: string; mm: number; acuan: number | null };
   const semua: Titik[] = [];
   terpilih.forEach((p, i) => {
     for (const b of p.seri ?? []) {
       const ts = keMs(b.t);
       const mm = typeof b.mm === "number" ? b.mm : Number(b.mm);
       if (ts === null || !Number.isFinite(mm)) continue;
-      semua.push({ ts, kunci: `p${i}`, mm });
+      semua.push({ ts, kunci: `p${i}`, mm, acuan: idAcuan(b.acuan) });
     }
   });
   semua.sort((a, b) => a.ts - b.ts);
@@ -331,6 +346,7 @@ export function seriGabungan(
     let jumlahNilai = 0;
     for (const t of kelompok) {
       b[t.kunci] = t.mm;
+      b[kunciAcuan(t.kunci)] = t.acuan;
       jumlahNilai += t.mm;
     }
     for (const p of prisma) if (!(p.kunci in b)) b[p.kunci] = null;
@@ -355,16 +371,129 @@ export function seriGabungan(
   };
 }
 
+// ─── Garis grafik: utuh, putus-putus, dan pergantian acuan ───────────────────
+
+/**
+ * Prisma yang tidak terbaca sebanyak ini running berturut-turut atau lebih
+ * dianggap hilang — celahnya digambar putus-putus, bukan disambung utuh.
+ */
+export const MIN_TERLEWAT_PUTUS = 2;
+
+/**
+ * Jeda antar dua bacaan yang melebihi kelipatan ini dari jarak running biasa
+ * (median) juga digambar putus-putus — pada jeda seperti itu seluruh prisma
+ * tidak terbaca, jadi tidak ada running yang "terlewat" untuk dihitung.
+ */
+export const KALI_JEDA_PUTUS = 3;
+
+/** dataKey garis satu prisma: dua kunci utuh yang bergantian, satu putus-putus. */
+export interface KunciGaris {
+  utuhA: string;
+  utuhB: string;
+  putus: string;
+}
+
+export function kunciGaris(kunci: string): KunciGaris {
+  return { utuhA: `${kunci}_ga`, utuhB: `${kunci}_gb`, putus: `${kunci}_gj` }; // tanpa titik — lihat seriGabungan
+}
+
+/**
+ * Tambahkan nilai garis ke baris seri. Nilai asli (`p0`) tidak disentuh —
+ * tooltip dan Excel tetap membaca bacaan sungguhan, termasuk "—" pada running
+ * yang prisma itu tidak terbaca.
+ *
+ * Kenapa perlu: garis yang disambung melewati semua running kosong
+ * (connectNulls, 29 Nov 2026) membuat DF5 kolam BPP yang tidak terbaca 14:42–
+ * 16:12 tampak NAIK PELAN-PELAN selama dua jam, padahal tidak ada satu bacaan
+ * pun di sana. Dan saat acuannya diganti (Perbarui arah bidik), garis yang
+ * turun tajam terbaca sebagai prisma yang bergerak kembali.
+ *
+ * Aturannya, per prisma:
+ * - celah pendek (kurang dari MIN_TERLEWAT_PUTUS running) tetap disambung
+ *   utuh, seperti sebelumnya — supaya garis tidak terpotong-potong;
+ * - celah panjang dan pergantian acuan disambung PUTUS-PUTUS (kunci `putus`).
+ *
+ * Recharts tidak bisa memutus satu garis di antara dua baris yang sama-sama
+ * berisi nilai, jadi potongan utuh bergantian memakai dua kunci (`utuhA`,
+ * `utuhB`) dan masing-masing digambar tanpa connectNulls. Celah pendek di
+ * dalam satu potongan diisi interpolasi lurus pada kunci garisnya saja.
+ */
+export function siapkanGaris(seri: SeriGabungan): Array<Record<string, number | boolean | null>> {
+  const baris: Array<Record<string, number | boolean | null>> = seri.baris.map((b) => ({ ...b }));
+  if (baris.length === 0) return baris;
+
+  const jeda = baris.slice(1).map((b, i) => (b.ts as number) - (baris[i].ts as number)).sort((a, b) => a - b);
+  const jedaBiasa = median(jeda);
+
+  const isi = (kunci: string, dari: number, ke: number, vDari: number, vKe: number) => {
+    const t0 = baris[dari].ts as number;
+    const t1 = baris[ke].ts as number;
+    for (let i = dari; i <= ke; i++) {
+      const f = t1 > t0 ? ((baris[i].ts as number) - t0) / (t1 - t0) : 0;
+      baris[i][kunci] = vDari + (vKe - vDari) * f;
+    }
+  };
+
+  // Garis rata-rata ikut diolah dengan aturan yang sama — dengan satu prisma
+  // terpilih ia berhimpit dengan garis prisma itu, dan sambungan mulusnya akan
+  // menutupi garis putus-putus di bawahnya. Rata-rata tidak punya acuan
+  // sendiri; ia putus di baris tempat acuan prisma mana pun berganti
+  // (`gantiDiBaris`, dikumpulkan saat prisma diolah — prisma lebih dulu).
+  const gantiDiBaris = new Set<number>();
+  const daftar = [
+    ...seri.prisma.map((p) => ({ nilai: p.kunci, acuan: kunciAcuan(p.kunci) as string | null })),
+    { nilai: "rata", acuan: null },
+  ];
+  for (const p of daftar) {
+    const k = kunciGaris(p.nilai);
+    for (const b of baris) {
+      b[k.utuhA] = null;
+      b[k.utuhB] = null;
+      b[k.putus] = null;
+    }
+    let potongan = 0;
+    let sebelum = -1;
+    for (let i = 0; i < baris.length; i++) {
+      const v = baris[i][p.nilai];
+      if (typeof v !== "number") continue;
+      if (sebelum >= 0) {
+        const vSebelum = baris[sebelum][p.nilai] as number;
+        const terlewat = i - sebelum - 1;
+        const lama = (baris[i].ts as number) - (baris[sebelum].ts as number);
+        const hilang =
+          terlewat >= MIN_TERLEWAT_PUTUS || (jedaBiasa > 0 && lama > KALI_JEDA_PUTUS * jedaBiasa);
+        const gantiAcuan =
+          p.acuan === null
+            ? gantiDiBaris.has(i)
+            : (baris[sebelum][p.acuan] ?? null) !== (baris[i][p.acuan] ?? null);
+        if (gantiAcuan && p.acuan !== null) gantiDiBaris.add(i);
+        if (hilang || gantiAcuan) {
+          potongan++;
+          isi(k.putus, sebelum, i, vSebelum, v);
+        } else if (terlewat > 0) {
+          isi(potongan % 2 ? k.utuhB : k.utuhA, sebelum, i, vSebelum, v);
+        }
+      }
+      baris[i][potongan % 2 ? k.utuhB : k.utuhA] = v;
+      sebelum = i;
+    }
+  }
+  return baris;
+}
+
 // ─── Dari rentang waktu ke vektor per prisma ─────────────────────────────────
 
 /**
  * Dua cara membaca satu rentang, dan keduanya sah menjawab pertanyaan berbeda.
  *
- * "akhir"  — keadaan pada pembacaan terakhir di rentang, diukur dari acuan R0.
+ * "akhir"  — keadaan pada pembacaan terakhir di rentang, diukur dari acuannya:
+ *            R0, atau acuan baru prisma itu bila arah bidiknya diperbarui.
  *            Inilah angka yang sebanding dengan ambang bahaya site.
  * "selama" — perubahan posisi ANTARA awal dan akhir rentang. Menjawab "apa yang
  *            bergerak antara jam 06 dan jam 12", dan sengaja TIDAK dinilai
  *            dengan ambang pergeseran — lihat catatan di olahRentang().
+ *            Bila acuan baru ditetapkan di tengah rentang, gerak sesudahnya
+ *            diukur dari acuan baru itu (lihat titikNol di olahRentang()).
  */
 export type BasisGabungan = "akhir" | "selama";
 
@@ -373,15 +502,41 @@ export interface PrismaRentang {
   id_prisma: string;
   nama_prisma?: string;
   acuan_sah?: boolean;
-  /** Toleransi alat prisma ini, mm — dari jarak miringnya di R0 (lihat @/lib/akurasi-rts). */
+  /** Toleransi alat prisma ini, mm — dari jarak miring acuan yang berlaku (lihat @/lib/akurasi-rts). */
   toleransi_mm?: number | null;
-  titik?: Array<{ t: unknown; dnMm: unknown; deMm: unknown; dzMm: unknown }>;
+  /** Acuan baru prisma ini dari Perbarui arah bidik, urut lama ke baru. */
+  acuan_baru?: Array<{
+    id: unknown;
+    waktu_tembakan?: unknown;
+    ditetapkan?: unknown;
+    geser_diterima_mm?: unknown;
+  }>;
+  /** `acuan`: acuan_prisma.id yang dipakai titik itu; null/absen = R0. */
+  titik?: Array<{ t: unknown; dnMm: unknown; deMm: unknown; dzMm: unknown; acuan?: unknown }>;
+}
+
+/** Acuan baru yang dipakai sebagian titik prisma pada rentang ini. */
+export interface AcuanBaruRentang {
+  idPrisma: string;
+  nama: string;
+  idAcuan: number;
+  /** Waktu tembakan yang jadi acuan — titik SESUDAHNYA diukur darinya. */
+  waktuTembakan: unknown;
+  ditetapkan: unknown;
+  /** Pergeseran yang diterima saat acuan itu ditetapkan. */
+  geserDiterimaMm: number | null;
+  /**
+   * Acuannya berganti DI DALAM rentang (titik pertama masih memakai acuan
+   * lain) — hanya ini yang diberi garis penanda di grafik.
+   */
+  gantiDiRentang: boolean;
 }
 
 export interface OlahanRentang {
   ringkas: PrismaRingkas[];
   /** Siap diberikan ke seriGabungan(); `mm` mengikuti basis yang dipilih. */
-  seri: Array<{ id: string; nama: string; seri: { t: unknown; mm: number }[] }>;
+  seri: Array<{ id: string; nama: string; seri: { t: unknown; mm: number; acuan: number | null }[] }>;
+  acuanBaru: AcuanBaruRentang[];
 }
 
 /** Lama antara dua stempel dalam hari; null bila tidak terbaca atau nol. */
@@ -418,6 +573,7 @@ export function olahRentang(
 ): OlahanRentang {
   const ringkas: PrismaRingkas[] = [];
   const seri: OlahanRentang["seri"] = [];
+  const acuanBaru: AcuanBaruRentang[] = [];
 
   for (const p of daftar) {
     const id = String(p.id_prisma);
@@ -428,8 +584,9 @@ export function olahRentang(
         dn: parseNum(t.dnMm),
         de: parseNum(t.deMm),
         dz: parseNum(t.dzMm),
+        acuan: idAcuan(t.acuan),
       }))
-      .filter((t): t is { t: unknown; dn: number; de: number; dz: number } =>
+      .filter((t): t is { t: unknown; dn: number; de: number; dz: number; acuan: number | null } =>
         t.dn !== null && t.de !== null && t.dz !== null
       );
 
@@ -451,13 +608,63 @@ export function olahRentang(
       continue;
     }
 
-    const dxMm = basis === "selama" ? akhir.de - awal.de : akhir.de;
-    const dyMm = basis === "selama" ? akhir.dn - awal.dn : akhir.dn;
-    const dzMm = basis === "selama" ? akhir.dz - awal.dz : akhir.dz;
+    // Acuan baru prisma ini, dan yang benar-benar dipakai titiknya di rentang.
+    const infoAcuan = new Map<number, { waktuTembakan: unknown; ditetapkan: unknown; geser: number | null }>();
+    for (const a of p.acuan_baru ?? []) {
+      const idA = idAcuan(a.id);
+      if (idA !== null) {
+        infoAcuan.set(idA, {
+          waktuTembakan: a.waktu_tembakan,
+          ditetapkan: a.ditetapkan,
+          geser: parseNum(a.geser_diterima_mm),
+        });
+      }
+    }
+    for (const idA of new Set(titik.map((t) => t.acuan))) {
+      if (idA === null) continue;
+      const info = infoAcuan.get(idA);
+      acuanBaru.push({
+        idPrisma: id,
+        nama,
+        idAcuan: idA,
+        waktuTembakan: info?.waktuTembakan ?? titik.find((t) => t.acuan === idA)?.t,
+        ditetapkan: info?.ditetapkan ?? null,
+        geserDiterimaMm: info?.geser ?? null,
+        gantiDiRentang: idA !== awal.acuan,
+      });
+    }
+
+    // Titik nol basis "selama" bagi tiap titik. Selama acuannya sama dengan
+    // titik pertama, gerak diukur dari titik pertama seperti biasa. Sesudah
+    // acuan baru ditetapkan DI DALAM rentang, gerak diukur dari acuan baru itu
+    // sendiri (nilainya sudah relatif terhadapnya, jadi titik nolnya nol):
+    // pergeseran yang diterima saat Perbarui arah bidik tidak dihitung lagi
+    // sebagai gerak, sama dengan alarm. Diminta 29 Nov 2026: "yang sebelumnya
+    // pakai R0 lama, yang baru dan ke depannya pakai R0 baru".
+    const titikNol = (t: { acuan: number | null }) =>
+      t.acuan === awal.acuan
+        ? awal
+        : {
+            t: (t.acuan !== null ? infoAcuan.get(t.acuan)?.waktuTembakan : undefined) ??
+              titik.find((x) => x.acuan === t.acuan)?.t,
+            dn: 0,
+            de: 0,
+            dz: 0,
+          };
+    const nolAkhir = titikNol(akhir);
+
+    const dxMm = basis === "selama" ? akhir.de - nolAkhir.de : akhir.de;
+    const dyMm = basis === "selama" ? akhir.dn - nolAkhir.dn : akhir.dn;
+    const dzMm = basis === "selama" ? akhir.dz - nolAkhir.dz : akhir.dz;
     const geserMm = Math.hypot(dxMm, dyMm);
 
     // Laju dari gerak SELAMA rentang pada kedua basis — yang berubah cuma angka
-    // utamanya, bukan arti "seberapa cepat bergerak".
+    // utamanya, bukan arti "seberapa cepat bergerak". Tetap dari titik pertama
+    // sampai terakhir rentang, dengan nilai yang masing-masing relatif
+    // acuannya: pergeseran yang diterima saat acuan baru tidak ikut terhitung,
+    // dan lamanya tetap selebar rentang. Diukur dari acuan baru saja, DF5 yang
+    // acuannya ditetapkan 30 menit sebelum akhir rentang menjadi 19,8 mm dalam
+    // 30 menit = 950 mm/hari — derau alat yang terbaca sebagai laju bahaya.
     const gerakMm = Math.hypot(akhir.de - awal.de, akhir.dn - awal.dn);
     const hari = lamaHari(awal.t, akhir.t);
     const lajuMmd = hari === null ? null : gerakMm / hari;
@@ -495,15 +702,16 @@ export function olahRentang(
       // prisma diukur dari posisinya sendiri di awal rentang, jadi garis yang
       // berhimpit berarti benar-benar bergerak bersama — bukan sekadar kebetulan
       // berjarak sama dari R0.
-      seri: titik.map((t) => ({
-        t: t.t,
-        mm:
-          basis === "selama"
-            ? Math.hypot(t.de - awal.de, t.dn - awal.dn)
-            : Math.hypot(t.de, t.dn),
-      })),
+      seri: titik.map((t) => {
+        const nol = titikNol(t);
+        return {
+          t: t.t,
+          mm: basis === "selama" ? Math.hypot(t.de - nol.de, t.dn - nol.dn) : Math.hypot(t.de, t.dn),
+          acuan: t.acuan,
+        };
+      }),
     });
   }
 
-  return { ringkas, seri };
+  return { ringkas, seri, acuanBaru };
 }

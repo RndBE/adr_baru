@@ -160,8 +160,8 @@ export async function buatExcelAnalisaGabungan(isi: IsiExcelGabungan): Promise<B
   s2.addRow([isi.rentangTeks]);
   s2.addRow([
     akhir
-      ? "Sumbu tegak: jarak tiap prisma dari acuan R0, milimeter."
-      : "Sumbu tegak: gerak tiap prisma dari posisinya sendiri di awal rentang, milimeter.",
+      ? "Sumbu tegak: jarak tiap prisma dari acuannya (R0, atau acuan baru sesudah arah bidiknya diperbarui), milimeter."
+      : "Sumbu tegak: gerak tiap prisma dari posisinya sendiri di awal rentang (atau dari acuan baru yang ditetapkan di dalam rentang), milimeter.",
   ]);
   s2.addRow(["Garis tebal gelap adalah rata-rata kelompok."]);
 

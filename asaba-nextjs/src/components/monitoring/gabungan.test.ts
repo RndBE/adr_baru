@@ -15,10 +15,13 @@
  */
 import {
   gabungkanPrisma,
+  kunciGaris,
   olahRentang,
   selisihArah,
   seriGabungan,
+  siapkanGaris,
   TOLERANSI_RUNNING_MS,
+  type PrismaRentang,
 } from "./gabungan";
 import type { AmbangSite } from "@/lib/ambang";
 import type { PrismaRingkas } from "./derive";
@@ -284,6 +287,106 @@ const RENTANG = [
   cek("tidak dikarang jadi nol", [ringkas[0].geserMm, ringkas[1].geserMm], [null, null]);
 }
 
+{
+  // Acuan baru di tengah rentang — DF5 (P4) kolam BPP, 29 Nov 2026, angka
+  // sungguhan (mm, relatif acuannya seperti dikirim API). Tembakan 16:42:42
+  // (sesi 16:41:17) jadi acuan baru #10; sesi itu sendiri dan sebelumnya
+  // terhadap R0, sesi 16:51:30 dan sesudahnya terhadap acuan baru.
+  const df5: PrismaRentang = {
+    id_prisma: "P4",
+    nama_prisma: "DF5",
+    acuan_sah: true,
+    acuan_baru: [{ id: 10, waktu_tembakan: "2026-11-29 16:42:42", geser_diterima_mm: 43.146 }],
+    titik: [
+      { t: "2026-11-29 14:02:42", deMm: -18.7, dnMm: 30.9, dzMm: 0, acuan: null },
+      { t: "2026-11-29 16:22:56", deMm: 52.7, dnMm: -15.0, dzMm: 0, acuan: null },
+      { t: "2026-11-29 16:42:42", deMm: 43.1, dnMm: -2.0, dzMm: 0, acuan: null },
+      { t: "2026-11-29 16:52:55", deMm: 7.4, dnMm: -10.2, dzMm: 0, acuan: 10 },
+      { t: "2026-11-29 17:02:47", deMm: 10.4, dnMm: -14.7, dzMm: 0, acuan: 10 },
+    ],
+  };
+  const bulat = (s: { mm: number }[]) => s.map((x) => Math.round(x.mm * 10) / 10);
+
+  const ak = olahRentang([df5], "akhir", AMBANG_R);
+  cek("akhir: sebelum acuan baru terhadap R0, sesudahnya terhadap acuan baru", bulat(ak.seri[0].seri), [36.1, 54.8, 43.1, 12.6, 18]);
+  cek("akhir: angka utama = jarak dari acuan baru, seperti alarm", Math.round(ak.ringkas[0].geserMm! * 10) / 10, 18);
+  cek(
+    "acuan baru dilaporkan, berganti di dalam rentang",
+    ak.acuanBaru.map((a) => [a.idPrisma, a.idAcuan, a.gantiDiRentang, a.geserDiterimaMm]),
+    [["P4", 10, true, 43.146]]
+  );
+  cek("titik seri membawa acuannya", ak.seri[0].seri.map((x) => x.acuan), [null, null, null, 10, 10]);
+
+  const sl = olahRentang([df5], "selama", AMBANG_R);
+  cek(
+    "selama: dari titik pertama sampai acuan baru, sesudahnya dari acuan baru",
+    bulat(sl.seri[0].seri),
+    [0, 84.9, 70, 12.6, 18]
+  );
+  cek("selama: angka utama dari acuan baru", Math.round(sl.ringkas[0].geserMm! * 10) / 10, 18);
+  // Laju selebar rentang (14:02 -> 17:02) tanpa 43 mm yang diterima:
+  // |(10,4; -14,7) - (-18,7; 30,9)| = 54,1 mm dalam 3 jam. Bukan 18 mm dalam
+  // 20 menit sejak acuan (1.300 mm/hari dari derau alat).
+  cek("laju selebar rentang, tanpa pergeseran yang diterima", Math.round(sl.ringkas[0].lajuMmd!), 433);
+  cek("laju sama pada kedua basis", Math.round(ak.ringkas[0].lajuMmd!), 433);
+
+  // Acuan baru yang ditetapkan SEBELUM rentang: tidak ada penanda, gerak
+  // "selama" tetap dari titik pertama.
+  const sebelum = olahRentang(
+    [{ ...df5, titik: df5.titik!.slice(3) }],
+    "selama",
+    AMBANG_R
+  );
+  cek("acuan dari sebelum rentang: bukan pergantian", sebelum.acuanBaru.map((a) => a.gantiDiRentang), [false]);
+  cek("acuan dari sebelum rentang: selama dari titik pertama", bulat(sebelum.seri[0].seri), [0, 5.4]);
+}
+
+{
+  // Garis grafik: celah panjang dan pergantian acuan putus-putus, celah
+  // pendek tetap utuh, nilai asli tidak disentuh.
+  const t = (m: number) => `2026-11-29 ${14 + Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:00`;
+  const seri = seriGabungan([
+    {
+      id: "P4",
+      nama: "DF5",
+      // Tidak terbaca di running 2 dan 3, acuan berganti di running 6.
+      seri: [
+        ...[0, 1, 4, 5].map((i) => ({ t: t(i * 15), mm: i, acuan: null as number | null })),
+        { t: t(90), mm: 1, acuan: 10 },
+      ],
+    },
+    { id: "P1", nama: "DF1", seri: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ t: t(i * 15), mm: 2 })) },
+    { id: "P2", nama: "DF2", seri: [0, 1, 3, 4, 5, 6].map((i) => ({ t: t(i * 15), mm: i })) },
+  ]);
+  const g = siapkanGaris(seri);
+  const ambil = (kunci: string) => g.map((b) => (typeof b[kunci] === "number" ? Math.round((b[kunci] as number) * 100) / 100 : null));
+  const k0 = kunciGaris("p0");
+  cek("DF5 potongan pertama utuh", ambil(k0.utuhA), [0, 1, null, null, null, null, 1]);
+  cek("DF5 sesudah hilang 2 running: potongan berikutnya", ambil(k0.utuhB), [null, null, null, null, 4, 5, null]);
+  cek("DF5 putus-putus di celah panjang dan pergantian acuan", ambil(k0.putus), [null, 1, 2, 3, 4, 5, 1]);
+  cek("nilai asli tidak diisi interpolasi", g.map((b) => b.p0), [0, 1, null, null, 4, 5, 1]);
+  const k1 = kunciGaris("p1");
+  cek("DF1 terbaca semua: utuh, tanpa putus-putus", [ambil(k1.utuhA).every((v) => v === 2), ambil(k1.putus).every((v) => v === null)], [true, true]);
+  const k2 = kunciGaris("p2");
+  cek("DF2 hilang 1 running: disambung utuh", ambil(k2.utuhA), [0, 1, 2, 3, 4, 5, 6]);
+  cek("DF2 hilang 1 running: tanpa putus-putus", ambil(k2.putus).every((v) => v === null), true);
+
+  // Satu prisma terpilih yang hilang dua jam: tidak ada baris di celah itu,
+  // jadi yang memutus adalah jedanya (> 3 x jarak running biasa) — untuk
+  // garis prisma DAN garis rata-rata yang berhimpit dengannya.
+  const sendiri = siapkanGaris(
+    seriGabungan([
+      { id: "P4", nama: "DF5", seri: [0, 10, 20, 30, 140, 150].map((m) => ({ t: t(m), mm: m / 10 })) },
+    ])
+  );
+  const ambilS = (kunci: string) => sendiri.map((b) => (typeof b[kunci] === "number" ? (b[kunci] as number) : null));
+  cek("jeda dua jam: prisma putus-putus", ambilS(kunciGaris("p0").putus), [null, null, null, 3, 14, null]);
+  cek("jeda dua jam: rata-rata putus-putus juga", ambilS(kunciGaris("rata").putus), [null, null, null, 3, 14, null]);
+  cek("rata-rata utuh di luar celah", ambilS(kunciGaris("rata").utuhA), [0, 1, 2, 3, null, null]);
+  // Rata-rata putus-putus juga di baris tempat acuan prisma berganti.
+  const kR = kunciGaris("rata");
+  cek("rata-rata putus-putus saat acuan DF5 berganti", ambil(kR.putus).slice(5), [g[5].rata, g[6].rata]);
+}
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

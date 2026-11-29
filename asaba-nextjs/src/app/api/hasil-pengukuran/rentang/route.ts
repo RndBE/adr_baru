@@ -5,6 +5,8 @@ import { getSite } from "@/lib/sites";
 import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { nomorSlot } from "@/lib/step-record";
 import { hasilTembakan, type BarisTembakan, type HasilTembakan } from "@/lib/hasil-tembakan";
+import { bacaAcuanSite } from "@/lib/acuan-prisma";
+import { acuanUntuk } from "@/lib/aturan-acuan";
 
 /**
  * GET /api/hasil-pengukuran/rentang?site=…&dari=YYYY-MM-DD HH:MM:SS&sampai=…
@@ -111,7 +113,7 @@ export async function GET(request: NextRequest) {
       if (id && !r0.has(id)) r0.set(id, b);
     }
 
-    const acuanBaru = await bacaAcuanBaru(site);
+    const acuanBaru = await bacaAcuanSite(site);
 
     // Tembakan semua running, sekali jalan per potongan.
     const perSesi = new Map<string, Map<string, BarisRts>>();
@@ -140,7 +142,7 @@ export async function GET(request: NextRequest) {
       const rows: BarisRentang[] = [];
       for (const p of prismaSite) {
         const sekarang = tembakan.get(p.id_prisma);
-        const acuan = acuanUntuk(acuanBaru, p.id_prisma, s.waktu) ?? r0.get(p.id_prisma);
+        const acuan = acuanUntuk(acuanBaru, p.id_prisma, s.waktu)?.baris ?? r0.get(p.id_prisma);
         if (!sekarang || !acuan) continue;
         rows.push({
           id_prisma: p.id_prisma,
@@ -161,55 +163,4 @@ export async function GET(request: NextRequest) {
 
 function galat(pesan: string, status: number) {
   return NextResponse.json({ success: false, error: pesan }, { status });
-}
-
-interface AcuanTercatat {
-  id: number;
-  idPrisma: string;
-  /** Jam dinding sesi tempat acuan itu ditembak. */
-  waktuSesi: string;
-  baris: BarisRts;
-}
-
-/**
- * Seluruh acuan baru site ini (pembaruan arah bidik, migrasi 025). Kosong bila
- * tabelnya belum ada — perhitungan kembali ke R0, sama dengan acuanBerlaku().
- */
-async function bacaAcuanBaru(site: string): Promise<AcuanTercatat[]> {
-  try {
-    const baris = await prisma.$queryRaw<Array<BarisRts & { id_acuan: number; id_prisma: string; waktu_sesi: string }>>`
-      SELECT a.id AS id_acuan, a.id_prisma,
-             DATE_FORMAT(la.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi,
-             r.id, r.id_kontrol, r.sensor1, r.sensor3, r.sensor5, r.sensor6, r.sensor7,
-             r.sensor8, r.sensor9, r.sensor10,
-             DATE_FORMAT(r.waktu, '%Y-%m-%d %H:%i:%s') AS waktu
-      FROM acuan_prisma a
-      JOIN rts r ON r.id = a.id_rts
-      JOIN log_kontrol la ON la.id_log = a.id_log
-      WHERE a.site = ${site}
-    `;
-    return baris.map((b) => ({
-      id: Number(b.id_acuan),
-      idPrisma: b.id_prisma,
-      waktuSesi: b.waktu_sesi,
-      baris: b,
-    }));
-  } catch (e) {
-    console.error(`[hasil-pengukuran/rentang] ${site}: acuan baru tidak terbaca, dihitung terhadap R0:`, e instanceof Error ? e.message : e);
-    return [];
-  }
-}
-
-/**
- * Acuan baru yang berlaku untuk prisma ini pada running bertanggal `waktuSesi`:
- * yang sesinya lebih awal dari running itu, dan di antara itu yang terbaru
- * (id terbesar) — aturan acuanBerlaku() + acuanTerbaru().
- */
-function acuanUntuk(daftar: AcuanTercatat[], idPrisma: string, waktuSesi: string): BarisRts | undefined {
-  let pilih: AcuanTercatat | undefined;
-  for (const a of daftar) {
-    if (a.idPrisma !== idPrisma || !(a.waktuSesi < waktuSesi)) continue;
-    if (!pilih || a.id > pilih.id) pilih = a;
-  }
-  return pilih?.baris;
 }

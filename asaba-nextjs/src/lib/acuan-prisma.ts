@@ -85,6 +85,82 @@ export async function acuanBerlaku(site: string, idLog: string): Promise<Map<str
   }
 }
 
+/** Satu acuan baru site, untuk pemanggil yang menghitung banyak running sekaligus. */
+export interface AcuanSite {
+  id: number;
+  idPrisma: string;
+  /** Jam dinding sesi tembakan acuan — berlaku untuk sesi yang dimulai SESUDAH ini. */
+  waktuSesi: string;
+  /** Waktu tembakan acuan, "YYYY-MM-DD HH:mm:ss". */
+  waktuTembakan: string;
+  /** Kapan ditetapkan lewat Perbarui arah bidik, "YYYY-MM-DD HH:mm:ss". */
+  ditetapkan: string;
+  /** Pergeseran tembakan itu terhadap acuan sebelumnya — yang diterima. */
+  geserDiterimaMm: number | null;
+  /** Baris rts tembakan acuan. */
+  baris: BarisRts & {
+    id: number;
+    id_kontrol: string;
+    sensor3: string | null;
+    sensor5: string | null;
+    sensor6: string | null;
+    waktu: string;
+  };
+}
+
+/**
+ * Seluruh acuan baru site ini. Pilih yang berlaku untuk tiap running dengan
+ * acuanUntuk() (aturan-acuan.ts). Kosong (dan dicatat) bila tabelnya belum
+ * ada — perhitungan kembali ke R0, sama dengan acuanBerlaku().
+ */
+export async function bacaAcuanSite(site: string): Promise<AcuanSite[]> {
+  try {
+    const baris = await prisma.$queryRaw<
+      Array<{
+        id_acuan: number;
+        id_prisma: string;
+        waktu_sesi: string;
+        ditetapkan: string;
+        geser_diterima_mm: number | null;
+        id: number;
+        id_kontrol: string;
+        sensor1: string;
+        sensor3: string | null;
+        sensor5: string | null;
+        sensor6: string | null;
+        sensor7: string;
+        sensor8: string;
+        sensor9: string;
+        sensor10: string;
+        waktu: string;
+      }>
+    >`
+      SELECT a.id AS id_acuan, a.id_prisma, a.geser_diterima_mm,
+             DATE_FORMAT(la.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi,
+             DATE_FORMAT(a.ditetapkan, '%Y-%m-%d %H:%i:%s') AS ditetapkan,
+             r.id, r.id_kontrol, r.sensor1, r.sensor3, r.sensor5, r.sensor6, r.sensor7,
+             r.sensor8, r.sensor9, r.sensor10,
+             DATE_FORMAT(r.waktu, '%Y-%m-%d %H:%i:%s') AS waktu
+      FROM acuan_prisma a
+      JOIN rts r ON r.id = a.id_rts
+      JOIN log_kontrol la ON la.id_log = a.id_log
+      WHERE a.site = ${site}
+    `;
+    return baris.map((b) => ({
+      id: Number(b.id_acuan),
+      idPrisma: b.id_prisma,
+      waktuSesi: b.waktu_sesi,
+      waktuTembakan: b.waktu,
+      ditetapkan: b.ditetapkan,
+      geserDiterimaMm: b.geser_diterima_mm === null ? null : Number(b.geser_diterima_mm),
+      baris: { ...b, id: Number(b.id) },
+    }));
+  } catch (e) {
+    console.error(`[acuan-prisma] ${site}: acuan baru tidak terbaca, dihitung terhadap R0:`, e instanceof Error ? e.message : e);
+    return [];
+  }
+}
+
 /** Tembakan pertama prisma di sesi R0 bertanda — acuan bawaannya. */
 async function tembakanR0(site: string, idPrisma: string): Promise<BarisRts | undefined> {
   const r0 = await prisma.logKontrol.findFirst({ where: { site, r0: 1 }, select: { id_log: true } });

@@ -4,6 +4,7 @@ import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { nfloat, rotateEN } from "@/lib/coordinates";
 import { getSite } from "@/lib/sites";
 import { toleransiMm } from "@/lib/akurasi-rts";
+import { bacaAcuanSite } from "@/lib/acuan-prisma";
 import {
   bacaInterval,
   FORMAT_STEMPEL,
@@ -30,7 +31,16 @@ import {
  *
  * Di sini pergeseran dihitung di server dengan aturan yang sama persis dengan
  * /api/deformasi — acuan R0 dari cariAcuanR0(), koreksi rotasi site, dan bacaan
- * gagal tembak disaring — lalu dikembalikan sudah dalam MILIMETER relatif R0.
+ * gagal tembak disaring — lalu dikembalikan sudah dalam MILIMETER relatif
+ * acuannya.
+ *
+ * Acuan tiap bacaan mengikuti penilaian alarm (evaluasi-siklus.ts): prisma yang
+ * arah bidiknya diperbarui punya acuan baru (acuan_prisma) untuk running yang
+ * dimulai SESUDAH sesi tembakan acuannya; running itu sendiri dan sebelumnya
+ * tetap terhadap R0. Diminta 29 Nov 2026: DF5 kolam BPP sudah diberi acuan
+ * baru 16:48 dan statusnya Normal 12,6 mm, tapi garisnya di halaman ini tetap
+ * di atas karena masih diukur dari R0. Tiap titik membawa `acuan` (id
+ * acuan_prisma, null = R0) supaya halaman tahu di mana acuannya berganti.
  *
  * Query params:
  * - site   : slug site (wajib)
@@ -153,43 +163,46 @@ export async function GET(request: NextRequest) {
       ...idSlot
     );
 
-    /** `jarakM`: jarak miring di R0 — dasar toleransi alat prisma ini. */
-    type Acuan = { N: number; E: number; Z: number; jarakM: number };
     const acuan = new Map<string, Acuan>();
     for (const b of barisR0) {
       const id = String(b.sensor1);
       if (acuan.has(id)) continue; // yang paling awal, sama dengan /api/deformasi
-      // sensor8 = EASTING, sensor9 = NORTHING — kebalikan dari PROTOKOL_MQTT_ADR
-      // bagian F, tapi sesuai isi tabelnya. Lihat catatan panjang di
-      // /api/deformasi dan di CLAUDE.md: Easting UTM selalu 160.000-834.000,
-      // jadi sensor9 yang bernilai ~9.748.000 tidak mungkin Easting.
-      //
-      // Besaran pergeseran tidak terpengaruh — hypot simetris — tapi SELURUH
-      // keluaran arah halaman ini terpengaruh: bearing resultan, beda arah tiap
-      // prisma, dan denah vektornya. Tertukar berarti kompasnya tercermin pada
-      // diagonal timur laut, dan operator diberi tahu arah gerak yang salah.
-      let E = nfloat(b.sensor8);
-      let N = nfloat(b.sensor9);
-      const Z = nfloat(b.sensor10);
-      // Acuan yang seluruh sumbunya nol bukan acuan — prisma itu tidak pernah
-      // benar-benar terbidik pada sesi R0, dan memakainya akan menghasilkan
-      // pergeseran sebesar koordinat UTM penuh.
-      if (N === 0 && E === 0 && Z === 0) continue;
-      if (siteConfig.rotation) {
-        const [rE, rN] = rotateEN(E, N, siteConfig.rotation);
-        E = rE;
-        N = rN;
-      }
-      acuan.set(id, { N, E, Z, jarakM: nfloat(b.sensor7) });
+      const ref = keAcuan(b, siteConfig.rotation);
+      if (ref) acuan.set(id, ref);
     }
+
+    // ── Acuan baru per prisma (Perbarui arah bidik) ──
+    // Hanya yang bisa berlaku di rentang ini: sesi tembakannya sebelum
+    // `sampai`. Yang sebelum `dari` tetap ikut — running di awal rentang bisa
+    // sudah diukur terhadapnya.
+    const acuanBaru = (await bacaAcuanSite(site)).filter(
+      (a) => idSlot.includes(a.idPrisma) && a.waktuSesi < sampai
+    );
+    const acuanBaruRef = new Map<number, Acuan>();
+    for (const a of acuanBaru) {
+      const ref = keAcuan(a.baris, siteConfig.rotation);
+      if (ref) acuanBaruRef.set(a.id, ref);
+    }
+
+    // Acuan tiap baris dipilih di SQL dari jam mulai SESI-nya, bukan dari
+    // stempel bacaannya, dengan aturan acuanUntuk() (aturan-acuan.ts): acuan
+    // terbaru prisma itu yang sesi tembakannya lebih awal dari sesi bacaan.
+    // WHEN diurutkan id menurun, jadi yang pertama cocok adalah yang terbaru.
+    // Tanpa acuan baru kuerinya tetap seperti dulu, tanpa JOIN log_kontrol.
+    const urutAcuan = [...acuanBaru].sort((a, b) => b.id - a.id);
+    const kolomAcuan = urutAcuan.length
+      ? `CASE ${urutAcuan.map(() => "WHEN r.sensor1 = ? AND s.datetime > ? THEN ?").join(" ")} ELSE 0 END`
+      : "0";
+    const argAcuan = urutAcuan.flatMap((a) => [a.idPrisma, a.waktuSesi, a.id]);
+    const gabungSesi = urutAcuan.length ? "LEFT JOIN log_kontrol s ON s.id_log = r.id_kontrol" : "";
 
     // ── Pembacaan pada rentang ──
     // Bacaan gagal tembak ("000,00,00" → nol di MySQL) disaring di SQL, bukan
     // setelah dirata-rata: pada mode per jam, nol yang ikut dibagi menghasilkan
     // pecahan tepat sebesar jumlah bacaan sahnya. Aturan yang sama dengan
     // valid1 di /api/deformasi dan SAH di /api/analisa.
-    const SAH = "AND NOT (sensor8+0 = 0 AND sensor9+0 = 0 AND sensor10+0 = 0)";
-    const kondisiLogger = siteConfig.idLogger ? "AND code_logger = ?" : "";
+    const SAH = "AND NOT (r.sensor8+0 = 0 AND r.sensor9+0 = 0 AND r.sensor10+0 = 0)";
+    const kondisiLogger = siteConfig.idLogger ? "AND r.code_logger = ?" : "";
     const argLogger = siteConfig.idLogger ? [siteConfig.idLogger] : [];
 
     // Satu bentuk kueri untuk ketiga mode; yang berbeda hanya seberapa kasar
@@ -202,6 +215,10 @@ export async function GET(request: NextRequest) {
     // dua kali, jadi tiap running P7 terpecah jadi tiga baris grafik yang
     // semuanya "tidak lengkap".
     //
+    // Acuan ikut dikelompokkan: satu jam (atau hari) yang memuat pergantian
+    // acuan jadi dua kelompok, dan di bawah hanya yang mayoritas dipakai —
+    // rata-rata koordinat dari dua acuan berbeda tidak punya arti.
+    //
     // Stempelnya diformat di SQL, tidak dikembalikan sebagai DATETIME. Kolom
     // DATETIME diserahkan Prisma sebagai objek Date, dan String(Date)
     // merendernya menurut zona waktu SERVER — jam dindingnya jadi bergantung
@@ -210,28 +227,33 @@ export async function GET(request: NextRequest) {
     // FORMAT_STEMPEL diinterpolasi ke SQL, bukan diikat sebagai parameter:
     // DATE_FORMAT butuh literal. Aman karena kuncinya sudah disempitkan
     // bacaInterval() jadi salah satu dari tiga nilai tetap — tidak ada teks
-    // dari permintaan yang sampai ke sini.
+    // dari permintaan yang sampai ke sini. kolomAcuan pun hanya berisi `?`.
     const barisRentang = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
-      `SELECT sensor1,
-              DATE_FORMAT(waktu, '${FORMAT_STEMPEL[rapat]}') AS t,
-              AVG(CAST(sensor8 AS DECIMAL(20,6))) AS e,
-              AVG(CAST(sensor9 AS DECIMAL(20,6))) AS n,
-              AVG(CAST(sensor10 AS DECIMAL(20,6))) AS z
-       FROM rts
-       WHERE sensor1 IN (${slot}) AND waktu >= ? AND waktu <= ? ${SAH} ${kondisiLogger}
-       GROUP BY sensor1, t
-       ORDER BY t ASC
+      `SELECT r.sensor1,
+              DATE_FORMAT(r.waktu, '${FORMAT_STEMPEL[rapat]}') AS t,
+              ${kolomAcuan} AS acuan,
+              COUNT(*) AS jumlah,
+              AVG(CAST(r.sensor8 AS DECIMAL(20,6))) AS e,
+              AVG(CAST(r.sensor9 AS DECIMAL(20,6))) AS n,
+              AVG(CAST(r.sensor10 AS DECIMAL(20,6))) AS z
+       FROM rts r ${gabungSesi}
+       WHERE r.sensor1 IN (${slot}) AND r.waktu >= ? AND r.waktu <= ? ${SAH} ${kondisiLogger}
+       GROUP BY r.sensor1, t, acuan
+       ORDER BY t ASC, acuan ASC
        LIMIT ${BATAS_BARIS}`,
+      ...argAcuan,
       ...idSlot,
       dari,
       sampai,
       ...argLogger
     );
 
-    const titik = new Map<string, Array<{ t: string; dnMm: number; deMm: number; dzMm: number }>>();
+    type Titik = { t: string; dnMm: number; deMm: number; dzMm: number; acuan: number | null; jumlah: number };
+    const titik = new Map<string, Titik[]>();
     for (const b of barisRentang) {
       const id = String(b.sensor1);
-      const a = acuan.get(id);
+      const idAcuan = Number(b.acuan) || null;
+      const a = idAcuan ? acuanBaruRef.get(idAcuan) : acuan.get(id);
       if (!a) continue;
       let N = nfloat(b.n);
       let E = nfloat(b.e);
@@ -242,22 +264,51 @@ export async function GET(request: NextRequest) {
         E = rE;
         N = rN;
       }
-      if (!titik.has(id)) titik.set(id, []);
-      titik.get(id)!.push({
+      const baru: Titik = {
         t: String(b.t),
         dnMm: (N - a.N) * 1000,
         deMm: (E - a.E) * 1000,
         dzMm: (Z - a.Z) * 1000,
-      });
+        acuan: idAcuan,
+        jumlah: Number(b.jumlah) || 1,
+      };
+      if (!titik.has(id)) titik.set(id, []);
+      const daftar = titik.get(id)!;
+      const akhir = daftar[daftar.length - 1];
+      // Stempel sama, acuan berbeda — jam/hari tempat acuannya berganti. Tetap
+      // satu titik per stempel (seriGabungan menutup running begitu prisma
+      // muncul dua kali), dan titik itu memakai bacaan acuan yang MAYORITAS
+      // saja (seri: yang lebih baru). Merata-ratakan keduanya menghasilkan
+      // angka yang bukan jarak dari acuan mana pun: DF5 jam 16:00 tanggal 29
+      // Nov 2026 = tiga bacaan ±51 mm dari R0 dan satu 12,6 mm dari acuan
+      // baru, dirata-rata jadi 40,8 mm.
+      if (akhir && akhir.t === baru.t) {
+        if (baru.jumlah >= akhir.jumlah) daftar[daftar.length - 1] = baru;
+      } else {
+        daftar.push(baru);
+      }
     }
 
     const tanpaAcuan: string[] = [];
     const tanpaBacaan: string[] = [];
     const hasil = dipilih.map((p) => {
-      const adaAcuan = acuan.has(p.id_prisma);
-      const t = titik.get(p.id_prisma) ?? [];
+      const baruPrisma = acuanBaru
+        .filter((a) => a.idPrisma === p.id_prisma && acuanBaruRef.has(a.id))
+        .sort((a, b) => a.id - b.id);
+      const adaAcuan = acuan.has(p.id_prisma) || baruPrisma.length > 0;
+      const t = (titik.get(p.id_prisma) ?? []).map((x) => ({
+        t: x.t,
+        dnMm: x.dnMm,
+        deMm: x.deMm,
+        dzMm: x.dzMm,
+        acuan: x.acuan,
+      }));
       if (!adaAcuan) tanpaAcuan.push(p.nama_prisma || p.id_prisma);
       else if (t.length === 0) tanpaBacaan.push(p.nama_prisma || p.id_prisma);
+      // Toleransi dari jarak miring acuan yang berlaku pada bacaan terakhir —
+      // acuan yang sama yang dipakai alarm sekarang.
+      const idAcuanAkhir = t[t.length - 1]?.acuan ?? null;
+      const acuanAkhir = idAcuanAkhir ? acuanBaruRef.get(idAcuanAkhir) : acuan.get(p.id_prisma);
       return {
         id_prisma: p.id_prisma,
         nama_prisma: p.nama_prisma || p.id_prisma,
@@ -265,7 +316,16 @@ export async function GET(request: NextRequest) {
         // Ditambahkan ke ambang pergeseran site, sama dengan penilaian alarm
         // (evaluasi-siklus.ts) — supaya status dan garis ambang di halaman ini
         // tidak berbeda dari peringatan yang sebenarnya.
-        toleransi_mm: adaAcuan ? toleransiMm(acuan.get(p.id_prisma)!.jarakM, siteConfig.akurasiRts) : null,
+        toleransi_mm: acuanAkhir ? toleransiMm(acuanAkhir.jarakM, siteConfig.akurasiRts) : null,
+        // Acuan baru prisma ini (urut lama ke baru) — halaman memakainya
+        // untuk penanda di grafik dan titik nol basis "selama".
+        acuan_baru: baruPrisma.map((a) => ({
+          id: a.id,
+          waktu_sesi: a.waktuSesi,
+          waktu_tembakan: a.waktuTembakan,
+          ditetapkan: a.ditetapkan,
+          geser_diterima_mm: a.geserDiterimaMm,
+        })),
         titik: t,
       };
     });
@@ -318,4 +378,39 @@ function kosong(
     prisma: [] as Array<unknown>,
     dibuang: { tanpa_acuan: [] as string[], tanpa_bacaan: [] as string[] },
   };
+}
+
+/** `jarakM`: jarak miring tembakan acuan — dasar toleransi alat prisma ini. */
+type Acuan = { N: number; E: number; Z: number; jarakM: number };
+
+/**
+ * Satu tembakan acuan (R0 atau acuan baru) dalam bingkai site.
+ *
+ * Null bila seluruh sumbunya nol: prisma itu tidak benar-benar terbidik pada
+ * tembakan acuannya, dan memakainya akan menghasilkan pergeseran sebesar
+ * koordinat UTM penuh.
+ */
+function keAcuan(
+  b: { sensor7?: unknown; sensor8?: unknown; sensor9?: unknown; sensor10?: unknown },
+  rotasi: Awaited<ReturnType<typeof getSite>>["rotation"]
+): Acuan | null {
+  // sensor8 = EASTING, sensor9 = NORTHING — kebalikan dari PROTOKOL_MQTT_ADR
+  // bagian F, tapi sesuai isi tabelnya. Lihat catatan panjang di
+  // /api/deformasi dan di CLAUDE.md: Easting UTM selalu 160.000-834.000,
+  // jadi sensor9 yang bernilai ~9.748.000 tidak mungkin Easting.
+  //
+  // Besaran pergeseran tidak terpengaruh — hypot simetris — tapi SELURUH
+  // keluaran arah halaman ini terpengaruh: bearing resultan, beda arah tiap
+  // prisma, dan denah vektornya. Tertukar berarti kompasnya tercermin pada
+  // diagonal timur laut, dan operator diberi tahu arah gerak yang salah.
+  let E = nfloat(b.sensor8);
+  let N = nfloat(b.sensor9);
+  const Z = nfloat(b.sensor10);
+  if (N === 0 && E === 0 && Z === 0) return null;
+  if (rotasi) {
+    const [rE, rN] = rotateEN(E, N, rotasi);
+    E = rE;
+    N = rN;
+  }
+  return { N, E, Z, jarakM: nfloat(b.sensor7) };
 }
