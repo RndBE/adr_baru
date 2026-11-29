@@ -11,6 +11,13 @@ import { AKURASI_BAWAAN, validasiAkurasi } from "@/lib/akurasi-rts";
 import { SENYAP_MALAM_BAWAAN, validasiSenyapMalam } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN, validasiKonfirmasiSesi } from "@/lib/aturan-konfirmasi-sesi";
 import { MASA_TENANG_BAWAAN, validasiMasaTenang } from "@/lib/aturan-masa-tenang";
+import {
+  PENGINGAT_AWAS_BAWAAN,
+  PENGINGAT_SIAGA_BAWAAN,
+  SIAGA_AWAS_LANGSUNG_BAWAAN,
+  validasiGangguan,
+  validasiPengingat,
+} from "@/lib/aturan-pemberitahuan";
 
 /** Angka opsional: "" dan null → null, sisanya divalidasi sebagai angka. */
 function optNum(v: unknown): number | null {
@@ -88,6 +95,12 @@ export function normalizeBody(body: Record<string, unknown>) {
     senyap_malam_menit: reqNum(body.senyap_malam_menit, SENYAP_MALAM_BAWAAN.menit),
     // Masa tenang sirene sesudah kejadian dikonfirmasi — lihat @/lib/aturan-masa-tenang.
     masa_tenang_menit: reqNum(body.masa_tenang_menit, MASA_TENANG_BAWAAN),
+    // Pemberitahuan WhatsApp tahap 2 — lihat @/lib/aturan-pemberitahuan.
+    siaga_awas_langsung:
+      body.siaga_awas_langsung === undefined ? SIAGA_AWAS_LANGSUNG_BAWAAN : Boolean(body.siaga_awas_langsung),
+    pengingat_awas_menit: reqNum(body.pengingat_awas_menit, PENGINGAT_AWAS_BAWAAN),
+    pengingat_siaga_menit: reqNum(body.pengingat_siaga_menit, PENGINGAT_SIAGA_BAWAAN),
+    gangguan_menit: optNum(body.gangguan_menit) || null,
 
     rotasi_deg: optNum(body.rotasi_deg),
     pivot_e: optNum(body.pivot_e),
@@ -136,6 +149,11 @@ export function validate(d: SitePayload): string | null {
   if (errKonfirmasi) return errKonfirmasi;
   const errTenang = validasiMasaTenang(d.masa_tenang_menit);
   if (errTenang) return errTenang;
+  const errPengingat =
+    validasiPengingat(d.pengingat_awas_menit, "Awas") ?? validasiPengingat(d.pengingat_siaga_menit, "Siaga");
+  if (errPengingat) return errPengingat;
+  const errGangguan = validasiGangguan(d.gangguan_menit);
+  if (errGangguan) return errGangguan;
 
   if (d.utm_zone < 1 || d.utm_zone > 60) return "Zona UTM harus antara 1 dan 60";
   if (d.map_lat !== null && (d.map_lat < -90 || d.map_lat > 90))

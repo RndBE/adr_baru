@@ -20,6 +20,11 @@ import { AKURASI_BAWAAN, ambangDenganToleransi, type AkurasiRts } from "@/lib/ak
 import { SENYAP_MALAM_BAWAAN, type SenyapMalam } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN } from "@/lib/aturan-konfirmasi-sesi";
 import { MASA_TENANG_BAWAAN } from "@/lib/aturan-masa-tenang";
+import {
+  PENGINGAT_AWAS_BAWAAN,
+  PENGINGAT_SIAGA_BAWAAN,
+  SIAGA_AWAS_LANGSUNG_BAWAAN,
+} from "@/lib/aturan-pemberitahuan";
 
 // ─── Tipe ───────────────────────────────────────────────────────────────────
 
@@ -126,6 +131,12 @@ export interface SiteConfig {
   konfirmasiSesi: number;
   /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit (0 = mati). Lihat @/lib/aturan-masa-tenang. */
   masaTenangMenit: number;
+  /** Siaga/Awas diakui langsung dari satu tembakan — lihat @/lib/aturan-konfirmasi-sesi. */
+  siagaAwasLangsung: boolean;
+  /** Pengingat alarm belum dikonfirmasi, menit (0 = mati) — lihat @/lib/aturan-pemberitahuan. */
+  pengingat: { awasMenit: number; siagaMenit: number };
+  /** Pemantauan terganggu sesudah N menit tanpa data; null = mati. */
+  gangguanMenit: number | null;
   terkalibrasi: boolean;
   /** True bila koordinat/ambang site ini masih nilai contoh, bukan hasil survei. */
   dataDummy: boolean;
@@ -166,6 +177,9 @@ export function fallbackSite(slug: string): SiteConfig {
     senyapMalam: SENYAP_MALAM_BAWAAN,
     konfirmasiSesi: KONFIRMASI_SESI_BAWAAN,
     masaTenangMenit: MASA_TENANG_BAWAAN,
+    siagaAwasLangsung: SIAGA_AWAS_LANGSUNG_BAWAAN,
+    pengingat: { awasMenit: PENGINGAT_AWAS_BAWAAN, siagaMenit: PENGINGAT_SIAGA_BAWAAN },
+    gangguanMenit: null,
     terkalibrasi: false,
     dataDummy: false,
     aktif: true,
@@ -230,6 +244,10 @@ type SiteRow = {
   senyap_malam_selesai?: string;
   senyap_malam_menit?: number;
   masa_tenang_menit?: number;
+  siaga_awas_langsung?: boolean;
+  pengingat_awas_menit?: number;
+  pengingat_siaga_menit?: number;
+  gangguan_menit?: number | null;
   terkalibrasi: boolean;
   data_dummy: boolean;
   aktif: boolean;
@@ -347,6 +365,12 @@ export function toSiteConfig(row: SiteRow): SiteConfig {
     },
     konfirmasiSesi: row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN,
     masaTenangMenit: row.masa_tenang_menit ?? MASA_TENANG_BAWAAN,
+    siagaAwasLangsung: row.siaga_awas_langsung ?? SIAGA_AWAS_LANGSUNG_BAWAAN,
+    pengingat: {
+      awasMenit: row.pengingat_awas_menit ?? PENGINGAT_AWAS_BAWAAN,
+      siagaMenit: row.pengingat_siaga_menit ?? PENGINGAT_SIAGA_BAWAAN,
+    },
+    gangguanMenit: row.gangguan_menit && row.gangguan_menit > 0 ? row.gangguan_menit : null,
     terkalibrasi: row.terkalibrasi,
     dataDummy: row.data_dummy,
     aktif: row.aktif,

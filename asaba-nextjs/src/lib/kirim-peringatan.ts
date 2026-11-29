@@ -631,6 +631,10 @@ export type GrupWa = "ews" | "geotek" | "teknis" | "office";
 export const GRUP_TINDAK_LANJUT: readonly GrupWa[] = ["ews", "geotek"];
 /** Prisma hilang dan perubahan setelan dari website (mis. prisma dinonaktifkan). */
 export const GRUP_GEOTEK_TEKNIS: readonly GrupWa[] = ["geotek", "teknis"];
+/** Pengingat alarm belum dikonfirmasi: hanya grup yang harus bertindak. */
+export const GRUP_EWS: readonly GrupWa[] = ["ews"];
+/** Pemantauan terganggu: logger mati berarti alarm tidak mungkin terkirim. */
+export const GRUP_GANGGUAN: readonly GrupWa[] = ["ews", "geotek", "teknis"];
 /** Awas: wajib sampai ke semua grup. */
 export const GRUP_SEMUA: readonly GrupWa[] = ["ews", "geotek", "teknis", "office"];
 

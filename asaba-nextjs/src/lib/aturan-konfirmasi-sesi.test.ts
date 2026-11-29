@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { AmbangSite } from "./ambang";
 import { keadaanAwal, nilaiPeredam } from "./peredam";
 import {
+  naikLangsung,
   geserTerkonfirmasi,
   KONFIRMASI_SESI_BAWAAN,
   pemicuKonfirmasi,
@@ -100,5 +101,16 @@ assert.equal(geserTerkonfirmasi(40, [5], 2), 5, "sesi sebelumnya belum bergeser"
 assert.equal(geserTerkonfirmasi(40, [null], 2), null, "sesi sebelumnya tak ada jarak");
 assert.equal(geserTerkonfirmasi(40, [], 2), null, "belum ada sesi sebelumnya");
 assert.equal(geserTerkonfirmasi(null, [40], 2), null);
+
+// ── Siaga/Awas langsung (migrasi 033) ──
+assert.equal(naikLangsung("Normal"), false);
+assert.equal(naikLangsung("Waspada"), false);
+assert.equal(naikLangsung("Siaga"), true);
+assert.equal(naikLangsung("Awas"), true);
+// Langsung: tembakan ini dipakai apa adanya, walau sesi sebelumnya belum ada.
+assert.deepEqual(pemicuKonfirmasi(170, [30], 2, true), { nilaiMm: 170, bolehNaik: true });
+assert.deepEqual(pemicuKonfirmasi(170, [], 2, true), { nilaiMm: 170, bolehNaik: true });
+// Tanpa langsung tetap aturan terkecil dari N.
+assert.deepEqual(pemicuKonfirmasi(170, [30], 2, false), { nilaiMm: 30, bolehNaik: true });
 
 console.log("aturan-konfirmasi-sesi.test.ts: semua lolos");

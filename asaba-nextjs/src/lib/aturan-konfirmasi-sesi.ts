@@ -31,7 +31,15 @@
  *
  * Disetel per site (t_site.konfirmasi_sesi, migrasi 028), bawaan 2. Nilai 1 =
  * perilaku 23–27 Nov: tiap sesi langsung menentukan.
+ *
+ * Siaga dan Awas tidak ditunda (dokumen pembagian grup WhatsApp, 29 Nov 2026:
+ * "Naik ke Siaga / Awas — langsung di siklus itu, tanpa tunda"): bila tembakan
+ * ini sendiri sudah Siaga atau lebih, nilainya dipakai apa adanya. Hanya
+ * Waspada yang menunggu N tembakan. Setelan t_site.siaga_awas_langsung
+ * (migrasi 033), bawaan nyala. Harganya: satu tembakan liar yang melewati
+ * ambang Siaga langsung membunyikan Siaga.
  */
+import { indeksStatus, type StatusLabel } from "@/lib/ambang";
 
 export const KONFIRMASI_SESI_BAWAAN = 2;
 export const KONFIRMASI_SESI_MIN = 1;
@@ -68,12 +76,20 @@ export interface Pemicu {
 export function pemicuKonfirmasi(
   sekarang: number,
   sebelumnya: ReadonlyArray<number | null>,
-  sesi: number
+  sesi: number,
+  /** true = tembakan ini diakui langsung (naikLangsung). */
+  langsung = false
 ): Pemicu {
+  if (langsung) return { nilaiMm: sekarang, bolehNaik: true };
   const perlu = sesiSebelumnyaPerlu(sesi);
   const dipakai = sebelumnya.slice(0, perlu);
   const sah = dipakai.filter((v): v is number => v !== null && Number.isFinite(v));
   return { nilaiMm: Math.min(sekarang, ...sah), bolehNaik: sah.length === perlu };
+}
+
+/** Tingkat tembakan ini yang diakui tanpa menunggu N tembakan: Siaga dan Awas. */
+export function naikLangsung(tingkatTembakanIni: StatusLabel): boolean {
+  return indeksStatus(tingkatTembakanIni) >= indeksStatus("Siaga");
 }
 
 /**

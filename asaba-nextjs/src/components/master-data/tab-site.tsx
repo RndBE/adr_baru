@@ -16,6 +16,16 @@ import { AKURASI_BAWAAN, toleransiMm } from "@/lib/akurasi-rts";
 import { SENYAP_MALAM_BAWAAN } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN } from "@/lib/aturan-konfirmasi-sesi";
 import { MASA_TENANG_BAWAAN } from "@/lib/aturan-masa-tenang";
+import {
+  GANGGUAN_MAKS,
+  GANGGUAN_MENIT_BAWAAN,
+  GANGGUAN_MIN,
+  PENGINGAT_AWAS_BAWAAN,
+  PENGINGAT_MAKS,
+  PENGINGAT_MIN,
+  PENGINGAT_SIAGA_BAWAAN,
+  SIAGA_AWAS_LANGSUNG_BAWAAN,
+} from "@/lib/aturan-pemberitahuan";
 
 /** Form memakai string untuk semua field angka supaya input bisa dikosongkan.
  *  String kosong dikirim apa adanya dan diterjemahkan jadi null oleh API. */
@@ -34,6 +44,10 @@ const KOSONG: FormState = {
   senyap_malam_selesai: SENYAP_MALAM_BAWAAN.selesai,
   senyap_malam_menit: String(SENYAP_MALAM_BAWAAN.menit),
   masa_tenang_menit: String(MASA_TENANG_BAWAAN),
+  siaga_awas_langsung: SIAGA_AWAS_LANGSUNG_BAWAAN,
+  pengingat_awas_menit: String(PENGINGAT_AWAS_BAWAAN),
+  pengingat_siaga_menit: String(PENGINGAT_SIAGA_BAWAAN),
+  gangguan_menit: "",
   rts_e: "", rts_n: "", rts_z: "",
   utm_zone: "50", utm_north: true,
   map_lat: "", map_lng: "", map_zoom: "16",
@@ -63,6 +77,10 @@ function toForm(row: SiteRow): FormState {
     senyap_malam_selesai: row.senyap_malam_selesai ?? SENYAP_MALAM_BAWAAN.selesai,
     senyap_malam_menit: String(row.senyap_malam_menit ?? SENYAP_MALAM_BAWAAN.menit),
     masa_tenang_menit: String(row.masa_tenang_menit ?? MASA_TENANG_BAWAAN),
+    siaga_awas_langsung: row.siaga_awas_langsung ?? SIAGA_AWAS_LANGSUNG_BAWAAN,
+    pengingat_awas_menit: String(row.pengingat_awas_menit ?? PENGINGAT_AWAS_BAWAAN),
+    pengingat_siaga_menit: String(row.pengingat_siaga_menit ?? PENGINGAT_SIAGA_BAWAAN),
+    gangguan_menit: row.gangguan_menit ? String(row.gangguan_menit) : "",
     rts_e: s(row.rts_e), rts_n: s(row.rts_n), rts_z: s(row.rts_z),
     utm_zone: s(row.utm_zone), utm_north: row.utm_north,
     map_lat: s(row.map_lat), map_lng: s(row.map_lng), map_zoom: s(row.map_zoom),
@@ -406,6 +424,14 @@ export function TabSite() {
                   <Input type="number" min={1} max={5} value={form.konfirmasi_sesi as string} onChange={(e) => set("konfirmasi_sesi", e.target.value)} />
                 </F>
               </div>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={form.siaga_awas_langsung === true}
+                  onChange={(e) => set("siaga_awas_langsung", e.target.checked)}
+                />
+                Siaga dan Awas langsung dari satu sesi (hanya Waspada yang menunggu konfirmasi)
+              </label>
             </Seksi>
 
             <Seksi judul="Ambang Kecepatan (mm/hari)" hint="Batas bawah tiap tingkat — harus menaik. Hanya ditampilkan di dasbor, tidak memicu peringatan.">
@@ -453,6 +479,17 @@ export function TabSite() {
             >
               <div className="grid grid-cols-3 gap-3">
                 <F label="Lama (menit)" hint="0 = mati; maks. 1440"><Input type="number" min={0} max={1440} value={form.masa_tenang_menit as string} onChange={(e) => set("masa_tenang_menit", e.target.value)} /></F>
+              </div>
+            </Seksi>
+
+            <Seksi
+              judul="Pemberitahuan WhatsApp"
+              hint="Pengingat dikirim ke grup EWS selama alarm belum dikonfirmasi; Waspada tidak diulang. Pemantauan terganggu dikirim ke grup EWS, Geotek, dan Teknis bila logger site ini tidak mengirim data selama N menit, lalu satu pesan lagi saat data kembali."
+            >
+              <div className="grid grid-cols-3 gap-3">
+                <F label="Pengingat Awas (menit)" hint={`0 = mati; ${PENGINGAT_MIN}–${PENGINGAT_MAKS}`}><Input type="number" min={0} max={PENGINGAT_MAKS} value={form.pengingat_awas_menit as string} onChange={(e) => set("pengingat_awas_menit", e.target.value)} /></F>
+                <F label="Pengingat Siaga (menit)" hint={`0 = mati; ${PENGINGAT_MIN}–${PENGINGAT_MAKS}`}><Input type="number" min={0} max={PENGINGAT_MAKS} value={form.pengingat_siaga_menit as string} onChange={(e) => set("pengingat_siaga_menit", e.target.value)} /></F>
+                <F label="Pemantauan terganggu (menit)" hint={`kosong = mati; ${GANGGUAN_MIN}–${GANGGUAN_MAKS}`}><Input type="number" min={0} max={GANGGUAN_MAKS} value={form.gangguan_menit as string} onChange={(e) => set("gangguan_menit", e.target.value)} placeholder={String(GANGGUAN_MENIT_BAWAAN)} /></F>
               </div>
             </Seksi>
 

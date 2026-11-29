@@ -36,12 +36,12 @@ import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
 import { acuanBerlaku, type AcuanBerlaku } from "@/lib/acuan-prisma";
 import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
 import { getSite } from "@/lib/sites";
-import { type AmbangSite, type StatusLabel, indeksStatus } from "@/lib/ambang";
+import { type AmbangSite, type StatusLabel, indeksStatus, statusPergeseran } from "@/lib/ambang";
 import { tingkatSite } from "@/lib/ews";
 import { catatKejadian, sinkronEws } from "@/lib/kejadian-alarm";
 import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type KeadaanPrisma } from "@/lib/peredam";
-import { pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
+import { naikLangsung, pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
 import { petaNamaPrisma } from "@/lib/label-prisma";
 import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
 import { teksSingkatNonaktif } from "@/lib/aturan-prisma-nonaktif";
@@ -374,19 +374,6 @@ export async function evaluasiSiklus(opsi: {
         continue;
       }
 
-      // ── Nilai pemicu ──────────────────────────────────────────────────────
-      //
-      // Terkecil dari tembakan ini dan N−1 tembakan sah sebelumnya prisma ini
-      // (konfirmasi_sesi site, bawaan 2): tingkat naik hanya bila semuanya
-      // melewati ambang. Belum ada N−1 tembakan sah sebelumnya = kenaikan
-      // ditahan (bolehNaik false). Nilai inilah yang disimpan, dikirim, dan
-      // dibunyikan dasbor.
-      const lalu = tembakanLalu(idPrisma);
-      // Kurang dari N−1 tembakan sah = sisanya null: kenaikan ditahan.
-      const sebelumnya = Array.from({ length: perluLalu }, (_, i) => lalu[i]?.mm ?? null);
-      const pemicu = pemicuKonfirmasi(mmSekarang, sebelumnya, cfg.konfirmasiSesi);
-      const mm = pemicu.nilaiMm;
-
       // ── Toleransi akurasi RTS ─────────────────────────────────────────────
       //
       // Ambang prisma ini = ambang site + toleransi dari akurasi alat dan jarak
@@ -397,6 +384,28 @@ export async function evaluasiSiklus(opsi: {
       const toleransi = toleransiMm(jarakM, cfg.akurasiRts);
       const ambangPrisma = ambangDenganToleransi(ambang, toleransi);
       batasGeser.set(idPrisma, ambangPrisma.geser.normalMax);
+
+      // ── Nilai pemicu ──────────────────────────────────────────────────────
+      //
+      // Terkecil dari tembakan ini dan N−1 tembakan sah sebelumnya prisma ini
+      // (konfirmasi_sesi site, bawaan 2): tingkat naik hanya bila semuanya
+      // melewati ambang. Belum ada N−1 tembakan sah sebelumnya = kenaikan
+      // ditahan (bolehNaik false). Nilai inilah yang disimpan, dikirim, dan
+      // dibunyikan dasbor.
+      //
+      // Kecuali Siaga/Awas (t_site.siaga_awas_langsung, bawaan nyala): tembakan
+      // ini saja yang sudah Siaga atau lebih diakui langsung. Lihat
+      // naikLangsung() di aturan-konfirmasi-sesi.ts.
+      const lalu = tembakanLalu(idPrisma);
+      // Kurang dari N−1 tembakan sah = sisanya null: kenaikan ditahan.
+      const sebelumnya = Array.from({ length: perluLalu }, (_, i) => lalu[i]?.mm ?? null);
+      const pemicu = pemicuKonfirmasi(
+        mmSekarang,
+        sebelumnya,
+        cfg.konfirmasiSesi,
+        cfg.siagaAwasLangsung && naikLangsung(statusPergeseran(mmSekarang, ambangPrisma))
+      );
+      const mm = pemicu.nilaiMm;
 
       const hasil = nilaiPeredam({
         keadaan: lama,

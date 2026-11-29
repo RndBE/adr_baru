@@ -51,6 +51,11 @@ export interface SiteRow {
   konfirmasi_sesi?: number;
   /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit — lihat @/lib/aturan-masa-tenang. */
   masa_tenang_menit?: number;
+  /** Pemberitahuan WhatsApp tahap 2 — lihat @/lib/aturan-pemberitahuan. */
+  siaga_awas_langsung?: boolean;
+  pengingat_awas_menit?: number;
+  pengingat_siaga_menit?: number;
+  gangguan_menit?: number | null;
   /** Bunyi alarm dimatikan otomatis jam malam — lihat @/lib/aturan-senyap-malam. */
   senyap_malam?: boolean;
   senyap_malam_mulai?: string;

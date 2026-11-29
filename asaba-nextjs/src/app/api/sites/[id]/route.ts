@@ -39,7 +39,15 @@ export async function PUT(
     // Site mengirim semuanya, tapi pemanggil lain belum tentu — dan tanpa ini
     // normalizeBody() memasang bawaan 50/100/200 mm dan 2" · 2 mm + 2 ppm,
     // diam-diam mengubah kapan site itu memicu peringatan.
-    for (const k of [...KOLOM_AMBANG, ...KOLOM_AKURASI, "masa_tenang_menit"] as const) {
+    for (const k of [
+      ...KOLOM_AMBANG,
+      ...KOLOM_AKURASI,
+      "masa_tenang_menit",
+      "siaga_awas_langsung",
+      "pengingat_awas_menit",
+      "pengingat_siaga_menit",
+      "gangguan_menit",
+    ] as const) {
       if (!(k in body)) body[k] = lama[k];
     }
 

@@ -678,6 +678,14 @@ model Site {
   /// baru dengan prisma yang sama dan tingkat tidak lebih tinggi dibuka tanpa
   /// bunyi. 0 = mati. Migrasi 031, lihat src/lib/aturan-masa-tenang.ts.
   masa_tenang_menit    Int     @default(180)
+  /// Pemberitahuan tahap 2 (migrasi 033, src/lib/aturan-pemberitahuan.ts):
+  /// Siaga/Awas diakui langsung dari satu tembakan; pengingat alarm belum
+  /// dikonfirmasi tiap N menit (0 = mati); pemantauan terganggu bila logger
+  /// diam N menit (null = mati).
+  siaga_awas_langsung   Boolean @default(true)
+  pengingat_awas_menit  Int     @default(15)
+  pengingat_siaga_menit Int     @default(30)
+  gangguan_menit        Int?
 
   /// Dihitung otomatis oleh API: true bila rts_* dan map_* sudah terisi.
   terkalibrasi Boolean @default(false)
@@ -760,6 +768,8 @@ model KejadianAlarm {
   posisi_dikonfirmasi  String?   @db.Text
   /// Bunyi terakhir menyala sejak kapan. NULL = sejak `mulai`.
   berbunyi_sejak       DateTime? @db.DateTime(0)
+  /// Pengingat "belum dikonfirmasi" terakhir (migrasi 033).
+  pengingat_terakhir   DateTime? @db.DateTime(0)
   /// Bunyi dimatikan otomatis jam malam (bukan konfirmasi). Lihat migrasi 027.
   dibungkam            DateTime? @db.DateTime(0)
   tingkat_dibungkam    String?   @db.VarChar(10)
@@ -840,6 +850,22 @@ model RingkasanJam {
 /// Prisma dinonaktifkan sementara dari website (migrasi 032): tetap ditembak
 /// RTS, tetapi diabaikan penilaian siklus selama [mulai, sampai) atau sampai
 /// diakhiri. Lihat src/lib/prisma-nonaktif.ts.
+/// Logger site tidak mengirim data (migrasi 033, src/lib/aturan-pemberitahuan.ts).
+model GangguanPemantauan {
+  id            Int       @id @default(autoincrement())
+  site          String    @db.VarChar(50)
+  id_logger     String    @db.VarChar(15)
+  data_terakhir DateTime  @db.DateTime(0)
+  mulai         DateTime  @db.DateTime(0)
+  kabar         String?   @db.VarChar(255)
+  pulih         DateTime? @db.DateTime(0)
+  kabar_pulih   String?   @db.VarChar(255)
+
+  @@unique([site, data_terakhir], map: "gangguan_pemantauan_site_data")
+  @@index([site, pulih], map: "gangguan_pemantauan_site_pulih")
+  @@map("gangguan_pemantauan")
+}
+
 model PrismaNonaktif {
   id            Int       @id @default(autoincrement())
   site          String    @db.VarChar(50)
