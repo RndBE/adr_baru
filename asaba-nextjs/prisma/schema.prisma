@@ -674,6 +674,10 @@ model Site {
   senyap_malam_mulai   String  @default("17:00") @db.Char(5)
   senyap_malam_selesai String  @default("08:00") @db.Char(5)
   senyap_malam_menit   Int     @default(10)
+  /// Masa tenang sirene (menit) sesudah kejadian yang dikonfirmasi pulih: kejadian
+  /// baru dengan prisma yang sama dan tingkat tidak lebih tinggi dibuka tanpa
+  /// bunyi. 0 = mati. Migrasi 031, lihat src/lib/aturan-masa-tenang.ts.
+  masa_tenang_menit    Int     @default(180)
 
   /// Dihitung otomatis oleh API: true bila rts_* dan map_* sudah terisi.
   terkalibrasi Boolean @default(false)

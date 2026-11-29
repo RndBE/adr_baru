@@ -19,6 +19,7 @@ import {
 import { AKURASI_BAWAAN, ambangDenganToleransi, type AkurasiRts } from "@/lib/akurasi-rts";
 import { SENYAP_MALAM_BAWAAN, type SenyapMalam } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN } from "@/lib/aturan-konfirmasi-sesi";
+import { MASA_TENANG_BAWAAN } from "@/lib/aturan-masa-tenang";
 
 // ─── Tipe ───────────────────────────────────────────────────────────────────
 
@@ -123,6 +124,8 @@ export interface SiteConfig {
   senyapMalam: SenyapMalam;
   /** Banyak sesi beruntun untuk mengakui tingkat baru — lihat @/lib/aturan-konfirmasi-sesi. */
   konfirmasiSesi: number;
+  /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit (0 = mati). Lihat @/lib/aturan-masa-tenang. */
+  masaTenangMenit: number;
   terkalibrasi: boolean;
   /** True bila koordinat/ambang site ini masih nilai contoh, bukan hasil survei. */
   dataDummy: boolean;
@@ -162,6 +165,7 @@ export function fallbackSite(slug: string): SiteConfig {
     idLoggerEws: null,
     senyapMalam: SENYAP_MALAM_BAWAAN,
     konfirmasiSesi: KONFIRMASI_SESI_BAWAAN,
+    masaTenangMenit: MASA_TENANG_BAWAAN,
     terkalibrasi: false,
     dataDummy: false,
     aktif: true,
@@ -225,6 +229,7 @@ type SiteRow = {
   senyap_malam_mulai?: string;
   senyap_malam_selesai?: string;
   senyap_malam_menit?: number;
+  masa_tenang_menit?: number;
   terkalibrasi: boolean;
   data_dummy: boolean;
   aktif: boolean;
@@ -341,6 +346,7 @@ export function toSiteConfig(row: SiteRow): SiteConfig {
       menit: row.senyap_malam_menit ?? SENYAP_MALAM_BAWAAN.menit,
     },
     konfirmasiSesi: row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN,
+    masaTenangMenit: row.masa_tenang_menit ?? MASA_TENANG_BAWAAN,
     terkalibrasi: row.terkalibrasi,
     dataDummy: row.data_dummy,
     aktif: row.aktif,

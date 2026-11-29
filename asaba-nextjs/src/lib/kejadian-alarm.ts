@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { waktuDateLokal } from "@/components/monitoring/format";
 import { type StatusLabel, asStatusLabel } from "@/lib/ambang";
 import { labelPrisma } from "@/lib/label-prisma";
+import { barisCatatanMasaTenang, masaTenang } from "@/lib/aturan-masa-tenang";
 import {
   type ArahDiperbarui,
   type HasilEws,
@@ -240,7 +241,7 @@ export async function catatKejadian(opsi: {
   }>;
   /** Rotasi site, sama dengan yang dipakai menghitung pergeseran. */
   rotasi?: Parameters<typeof rotateEN>[2] | null;
-}): Promise<void> {
+}): Promise<string | null> {
   const { site, tingkat, puncak, idLog, waktuMs } = opsi;
   const aktif = await kejadianAktif(site);
   const langkah = langkahKejadian(
@@ -254,8 +255,13 @@ export async function catatKejadian(opsi: {
 
   switch (langkah.jenis) {
     case "diam":
-      return;
-    case "buka":
+      return null;
+    case "buka": {
+      // Masa tenang: kejadian yang sama dengan yang baru dikonfirmasi dibuka
+      // tanpa bunyi (dibungkam), sama dengan senyap otomatis — sinkronEws dan
+      // peramban lalu tidak membunyikannya, dan bunyikanLagiBilaMemburuk()
+      // menyalakannya lagi bila keadaannya memburuk.
+      const tenang = await alasanMasaTenang(opsi, waktu);
       await prisma.kejadianAlarm.create({
         data: {
           site,
@@ -266,10 +272,22 @@ export async function catatKejadian(opsi: {
           prisma_puncak: puncak?.idPrisma ?? null,
           nilai_puncak_mm: puncak?.nilaiMm ?? null,
           berbunyi_sejak: waktu,
+          ...(tenang
+            ? {
+                dibungkam: waktu,
+                tingkat_dibungkam: tingkat,
+                posisi_dibungkam: await posisiPrismaSekarang(site).catch(() => null),
+                catatan: barisCatatanMasaTenang(teksWaktuDb(waktu) ?? "", tenang),
+              }
+            : {}),
         },
       });
-      console.log(`[peringatan][kejadian] ${site}: dibuka, ${tingkat} (siklus ${idLog})`);
-      return;
+      console.log(
+        `[peringatan][kejadian] ${site}: dibuka, ${tingkat} (siklus ${idLog})` +
+          (tenang ? ` — tanpa bunyi: ${tenang}` : "")
+      );
+      return tenang ? `Sirene tidak dinyalakan: ${tenang}.` : null;
+    }
     case "perbarui":
       await prisma.kejadianAlarm.update({
         where: { id: aktif!.id },
@@ -285,14 +303,72 @@ export async function catatKejadian(opsi: {
         },
       });
       await bunyikanLagiBilaMemburuk(aktif!, opsi.prisma ?? [], opsi.rotasi ?? null, waktu, idLog);
-      return;
+      return null;
     case "pulih":
       await prisma.kejadianAlarm.update({
         where: { id: aktif!.id },
         data: { tingkat_terakhir: "Normal", pulih: waktu },
       });
       console.log(`[peringatan][kejadian] ${site}: pulih (siklus ${idLog})`);
-      return;
+      return null;
+  }
+}
+
+/**
+ * Alasan kejadian baru ini dibuka tanpa bunyi (masa tenang), atau null bila
+ * harus berbunyi. Aturannya di aturan-masa-tenang.ts. Galat apa pun = null:
+ * lebih baik berbunyi tanpa perlu daripada diam saat seharusnya bunyi.
+ */
+async function alasanMasaTenang(
+  opsi: Parameters<typeof catatKejadian>[0],
+  waktu: Date
+): Promise<string | null> {
+  const { site } = opsi;
+  try {
+    const cfg = await getSite(site);
+    if (cfg.masaTenangMenit <= 0) return null;
+    const lalu = await prisma.kejadianAlarm.findFirst({
+      where: { site, NOT: { pulih: null } },
+      orderBy: { id: "desc" },
+    });
+    if (!lalu?.pulih) return null;
+    const pemicu = await prisma.logPeringatan.findMany({
+      where: { site, waktu: { gte: lalu.mulai, lte: lalu.pulih }, NOT: { ke: "Normal" } },
+      select: { id_prisma: true },
+      distinct: ["id_prisma"],
+    });
+    const memicu = new Set(pemicu.map((p) => p.id_prisma));
+    if (lalu.prisma_puncak) memicu.add(lalu.prisma_puncak);
+
+    const naik = (opsi.prisma ?? []).filter((p) => p.tingkat !== "Normal").map((p) => p.idPrisma);
+    const nama = await namaPrismaSite([site]);
+    const h = masaTenang({
+      sebelumnya: {
+        id: lalu.id,
+        pulih: teksWaktuDb(lalu.pulih),
+        // Kedua sisi Date jam dinding (medan UTC = jam dinding), jadi selisihnya benar.
+        pulihMs: lalu.pulih.getTime(),
+        dikonfirmasi: lalu.dikonfirmasi !== null,
+        tingkatPuncak: asStatusLabel(lalu.tingkat_puncak) ?? "Normal",
+        nilaiPuncakMm: lalu.nilai_puncak_mm,
+        prismaMemicu: [...memicu],
+      },
+      sekarangMs: waktu.getTime(),
+      menit: cfg.masaTenangMenit,
+      tingkat: opsi.tingkat,
+      prismaNaik: naik.length > 0 ? naik : opsi.puncak ? [opsi.puncak.idPrisma] : [],
+      puncak: opsi.puncak,
+      batasPuncakMm: (opsi.prisma ?? []).find((p) => p.idPrisma === opsi.puncak?.idPrisma)?.batasMm,
+      label: (id) => labelPrisma(id, nama.get(`${site}\u0000${id}`)),
+    });
+    if (!h.tenang) {
+      console.log(`[peringatan][kejadian] ${site}: masa tenang tidak berlaku — ${h.sebab}`);
+      return null;
+    }
+    return h.alasan;
+  } catch (e) {
+    console.error(`[peringatan][kejadian] ${site}: cek masa tenang gagal, sirene tetap dibunyikan:`, e instanceof Error ? e.message : e);
+    return null;
   }
 }
 

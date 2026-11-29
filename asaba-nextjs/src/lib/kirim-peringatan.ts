@@ -80,6 +80,11 @@ export interface RingkasanSiklus {
    * Kosong: slot saja, seperti dulu.
    */
   namaPrisma?: Readonly<Record<string, string | null>>;
+  /**
+   * Keterangan bila kejadian baru dibuka tanpa sirene (masa tenang, lihat
+   * aturan-masa-tenang.ts), mis. "Sirene tidak dinyalakan: masa tenang …".
+   */
+  keteranganSirene?: string | null;
 }
 
 const LEBAR_ID = 4;
@@ -116,6 +121,11 @@ export function susunTeks(r: RingkasanSiklus): string {
     for (const p of r.pulih) {
       baris.push(`${label(p.idPrisma).padEnd(lebar)} ${p.dari} → Normal  ${Math.round(p.nilaiMm)} mm`);
     }
+  }
+
+  if (r.keteranganSirene) {
+    baris.push("");
+    baris.push(r.keteranganSirene);
   }
 
   // Daftar lengkap, bukan hitungan. Penerima yang melihat "P7 naik ke Siaga"
@@ -399,6 +409,9 @@ export function susunHtml(r: RingkasanSiklus): string {
   const catatan: string[] = [];
   for (const h of r.hilang) {
     catatan.push(`Prisma ${esc(labelDi(r, h.idPrisma))} gagal ditembak (${h.siklus} siklus beruntun).`);
+  }
+  if (r.keteranganSirene) {
+    catatan.push(esc(r.keteranganSirene));
   }
   // Bukan hiasan: penerima perlu tahu angka itu diukur terhadap apa, terutama
   // kalau acuannya pernah diganti.

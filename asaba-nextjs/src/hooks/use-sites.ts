@@ -49,6 +49,8 @@ export interface SiteRow {
   id_logger_ews?: string | null;
   /** Sesi beruntun untuk mengakui tingkat baru — lihat @/lib/aturan-konfirmasi-sesi. */
   konfirmasi_sesi?: number;
+  /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit — lihat @/lib/aturan-masa-tenang. */
+  masa_tenang_menit?: number;
   /** Bunyi alarm dimatikan otomatis jam malam — lihat @/lib/aturan-senyap-malam. */
   senyap_malam?: boolean;
   senyap_malam_mulai?: string;

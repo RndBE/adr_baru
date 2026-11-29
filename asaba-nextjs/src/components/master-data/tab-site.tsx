@@ -15,6 +15,7 @@ import type { SiteRow } from "@/hooks/use-sites";
 import { AKURASI_BAWAAN, toleransiMm } from "@/lib/akurasi-rts";
 import { SENYAP_MALAM_BAWAAN } from "@/lib/aturan-senyap-malam";
 import { KONFIRMASI_SESI_BAWAAN } from "@/lib/aturan-konfirmasi-sesi";
+import { MASA_TENANG_BAWAAN } from "@/lib/aturan-masa-tenang";
 
 /** Form memakai string untuk semua field angka supaya input bisa dikosongkan.
  *  String kosong dikirim apa adanya dan diterjemahkan jadi null oleh API. */
@@ -32,6 +33,7 @@ const KOSONG: FormState = {
   senyap_malam_mulai: SENYAP_MALAM_BAWAAN.mulai,
   senyap_malam_selesai: SENYAP_MALAM_BAWAAN.selesai,
   senyap_malam_menit: String(SENYAP_MALAM_BAWAAN.menit),
+  masa_tenang_menit: String(MASA_TENANG_BAWAAN),
   rts_e: "", rts_n: "", rts_z: "",
   utm_zone: "50", utm_north: true,
   map_lat: "", map_lng: "", map_zoom: "16",
@@ -60,6 +62,7 @@ function toForm(row: SiteRow): FormState {
     senyap_malam_mulai: row.senyap_malam_mulai ?? SENYAP_MALAM_BAWAAN.mulai,
     senyap_malam_selesai: row.senyap_malam_selesai ?? SENYAP_MALAM_BAWAAN.selesai,
     senyap_malam_menit: String(row.senyap_malam_menit ?? SENYAP_MALAM_BAWAAN.menit),
+    masa_tenang_menit: String(row.masa_tenang_menit ?? MASA_TENANG_BAWAAN),
     rts_e: s(row.rts_e), rts_n: s(row.rts_n), rts_z: s(row.rts_z),
     utm_zone: s(row.utm_zone), utm_north: row.utm_north,
     map_lat: s(row.map_lat), map_lng: s(row.map_lng), map_zoom: s(row.map_zoom),
@@ -441,6 +444,15 @@ export function TabSite() {
                 <F label="Mulai"><Input type="time" value={form.senyap_malam_mulai as string} onChange={(e) => set("senyap_malam_mulai", e.target.value)} disabled={form.senyap_malam !== true} className="font-mono" /></F>
                 <F label="Selesai"><Input type="time" value={form.senyap_malam_selesai as string} onChange={(e) => set("senyap_malam_selesai", e.target.value)} disabled={form.senyap_malam !== true} className="font-mono" /></F>
                 <F label="Sesudah (menit)" hint="1–120"><Input type="number" min={1} max={120} value={form.senyap_malam_menit as string} onChange={(e) => set("senyap_malam_menit", e.target.value)} disabled={form.senyap_malam !== true} /></F>
+              </div>
+            </Seksi>
+
+            <Seksi
+              judul="Masa tenang sirene"
+              hint="Sesudah kejadian yang sudah dikonfirmasi pulih, kejadian baru dari prisma yang sama dengan tingkat yang tidak lebih tinggi dibuka tanpa sirene selama N menit. Alarm tetap tampil, tetap ke WhatsApp, dan tetap menunggu konfirmasi; bunyi menyala bila tingkatnya naik, prisma lain ikut naik, atau prisma bergeser lagi."
+            >
+              <div className="grid grid-cols-3 gap-3">
+                <F label="Lama (menit)" hint="0 = mati; maks. 1440"><Input type="number" min={0} max={1440} value={form.masa_tenang_menit as string} onChange={(e) => set("masa_tenang_menit", e.target.value)} /></F>
               </div>
             </Seksi>
 

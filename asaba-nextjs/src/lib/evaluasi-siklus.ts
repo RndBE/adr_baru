@@ -447,7 +447,8 @@ export async function evaluasiSiklus(opsi: {
     // perintah Aman dihitung.
     const tingkatNow = tingkatSite(semua.map((p) => p.tingkat));
     const puncak = prismaPuncak(semua);
-    await catatKejadianAman({
+    // Keterangan bila kejadian baru dibuka tanpa bunyi (masa tenang), untuk pesan.
+    const keteranganSirene = await catatKejadianAman({
       site,
       tingkat: tingkatNow,
       puncak: puncak && puncak.tingkat !== "Normal" ? { idPrisma: puncak.idPrisma, nilaiMm: puncak.nilaiMm } : null,
@@ -490,6 +491,7 @@ export async function evaluasiSiklus(opsi: {
       ),
       // Pesan menyebut "DF5 (P4)": nama di website beserta slot RTS-nya.
       namaPrisma: petaNamaPrisma(prismaSite),
+      keteranganSirene,
       acuanR0: r0.id_log,
       // parseWaktuToIso, bukan new Date().toISOString(): nilainya jam dinding
       // WIB, dan $queryRaw bisa mengembalikannya sebagai Date ATAU string.
@@ -578,14 +580,15 @@ export async function evaluasiBilaSesiLengkap(opsi: {
  * penanganan; kegagalannya (mis. migrasi 024 belum dijalankan) tidak boleh
  * menahan sirene dan pesan peringatan di bawahnya.
  */
-async function catatKejadianAman(opsi: Parameters<typeof catatKejadian>[0]): Promise<void> {
+async function catatKejadianAman(opsi: Parameters<typeof catatKejadian>[0]): Promise<string | null> {
   try {
-    await catatKejadian(opsi);
+    return await catatKejadian(opsi);
   } catch (e) {
     console.error(
       `[peringatan][kejadian] ${opsi.site}: gagal dicatat (diabaikan):`,
       e instanceof Error ? e.message : e
     );
+    return null;
   }
 }
 
