@@ -836,3 +836,21 @@ model RingkasanJam {
   @@unique([site, jam], map: "ringkasan_jam_site_jam")
   @@map("ringkasan_jam")
 }
+
+/// Prisma dinonaktifkan sementara dari website (migrasi 032): tetap ditembak
+/// RTS, tetapi diabaikan penilaian siklus selama [mulai, sampai) atau sampai
+/// diakhiri. Lihat src/lib/prisma-nonaktif.ts.
+model PrismaNonaktif {
+  id            Int       @id @default(autoincrement())
+  site          String    @db.VarChar(50)
+  id_prisma     String    @db.VarChar(20)
+  mulai         DateTime  @db.DateTime(0)
+  sampai        DateTime  @db.DateTime(0)
+  alasan        String    @db.VarChar(200)
+  oleh          String?   @db.VarChar(100)
+  diakhiri      DateTime? @db.DateTime(0)
+  diakhiri_oleh String?   @db.VarChar(100)
+
+  @@index([site, id_prisma, mulai], map: "prisma_nonaktif_site_idx")
+  @@map("prisma_nonaktif")
+}

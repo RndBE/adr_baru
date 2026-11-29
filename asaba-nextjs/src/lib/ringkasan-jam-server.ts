@@ -25,6 +25,8 @@ import { labelPrisma } from "@/lib/label-prisma";
 import { sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { kirimTeksWhatsapp, tujuanWhatsapp } from "@/lib/kirim-peringatan";
 import { type BacaanRunning, rekapJam, susunRingkasanJam } from "@/lib/ringkasan-jam";
+import { bacaNonaktif } from "@/lib/prisma-nonaktif";
+import { nonaktifPada } from "@/lib/aturan-prisma-nonaktif";
 
 /**
  * Jendela pemrosesan sesudah jam berakhir, menit. Running terakhir jam itu
@@ -101,8 +103,8 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   if (!r0) return kosong("tidak ada sesi R0");
 
   const [sesi, prismaSite, barisR0] = await Promise.all([
-    prisma.$queryRaw<Array<{ id_log: string }>>`
-      SELECT id_log FROM log_kontrol
+    prisma.$queryRaw<Array<{ id_log: string; waktu: string }>>`
+      SELECT id_log, DATE_FORMAT(datetime, '%Y-%m-%d %H:%i:%s') AS waktu FROM log_kontrol
       WHERE site = ${site} AND datetime >= ${jamMulai} AND datetime < ${jamAkhir}
       ORDER BY datetime ASC
     `,
@@ -128,8 +130,12 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   const ambang = cfg.thresholds;
   const batasTakWajar = batasTakWajarMm(ambang);
 
+  // Prisma yang dinonaktifkan sementara pada waktu running itu tidak dihitung.
+  const daftarNonaktif = await bacaNonaktif(site, jamMulai, jamAkhir);
+
   const running: BacaanRunning[][] = [];
-  for (const { id_log: idLog } of sesi) {
+  for (const { id_log: idLog, waktu: waktuSesi } of sesi) {
+    const nonaktifSesi = nonaktifPada(daftarNonaktif, waktuSesi);
     const [baris, acuanBaru] = await Promise.all([
       prisma.$queryRaw<BarisSesi[]>`
         SELECT id, sensor1, sensor7, sensor8, sensor9, sensor10
@@ -143,7 +149,7 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
     if (sekarang.size === 0) continue;
 
     running.push(
-      urutan.map((idPrisma) => {
+      urutan.filter((idPrisma) => !nonaktifSesi.has(idPrisma)).map((idPrisma) => {
         const ini = sekarang.get(idPrisma);
         const acuan = acuanBaru.get(idPrisma)?.baris ?? acuanR0.get(idPrisma);
         const jarakM = nfloat(ini?.sensor7) || nfloat(acuan?.sensor7);
@@ -161,7 +167,9 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   }
   if (running.length === 0) return kosong();
 
-  const rekap = rekapJam(running, urutan);
+  // Prisma yang nonaktif sepanjang jam tidak muncul sama sekali (bukan "tidak terbaca").
+  const dinilai = urutan.filter((id) => running.some((r) => r.some((b) => b.idPrisma === id)));
+  const rekap = rekapJam(running, dinilai);
   const jumlahPrisma = rekap.filter((r) => r.diAtas > 0).length;
   const teks = susunRingkasanJam({
     namaSite: cfg.nama,

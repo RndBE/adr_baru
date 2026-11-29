@@ -44,6 +44,8 @@ export interface BarisPrisma {
   idPrisma: string;
   tingkat: StatusLabel;
   nilaiMm: number | null;
+  /** Prisma dinonaktifkan sementara, mis. "nonaktif s.d. 29 Nov 12:00" — tidak dinilai. */
+  nonaktif?: string;
 }
 
 export interface RingkasanSiklus {
@@ -139,7 +141,11 @@ export function susunTeks(r: RingkasanSiklus): string {
         p.nilaiMm === null
           ? "tidak terbaca"
           : `${String(Math.round(p.nilaiMm)).padStart(4)} mm`;
-      baris.push(`${label(p.idPrisma).padEnd(lebar)} ${p.tingkat.padEnd(8)} ${angka}`);
+      baris.push(
+        p.nonaktif
+          ? `${label(p.idPrisma).padEnd(lebar)} ${p.nonaktif}`
+          : `${label(p.idPrisma).padEnd(lebar)} ${p.tingkat.padEnd(8)} ${angka}`
+      );
     }
   }
 
@@ -397,7 +403,7 @@ export function susunHtml(r: RingkasanSiklus): string {
       bagian.push(
         `<tr>` +
           `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;font-family:monospace">${esc(labelDi(r, p.idPrisma))}</td>` +
-          `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;color:${warna}">${esc(p.tingkat)}</td>` +
+          `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;color:${p.nonaktif ? "#9ca3af" : warna}">${esc(p.nonaktif ?? p.tingkat)}</td>` +
           `<td style="padding:6px 12px;border-bottom:1px solid #f3f4f6;text-align:right;white-space:nowrap;` +
           `${p.nilaiMm === null ? "color:#9ca3af;font-style:italic" : ""}">${esc(angka)}</td>` +
           `</tr>`

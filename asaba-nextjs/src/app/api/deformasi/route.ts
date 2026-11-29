@@ -13,6 +13,8 @@ import {
 import { bacaSudut, sudutKosong } from "@/lib/koreksi-azimut";
 import { cekOrientasiBs, pesanCekBs } from "@/lib/orientasi-bs";
 import { toleransiMm } from "@/lib/akurasi-rts";
+import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
+import { akhirNonaktif, teksSingkatNonaktif } from "@/lib/aturan-prisma-nonaktif";
 
 /** Tembakan dengan sudut dan jarak sah — syarat dipakai cek orientasi BS. */
 function tembakanSah(row: Record<string, unknown>): boolean {
@@ -91,6 +93,8 @@ export async function GET(request: NextRequest) {
     // sesi-sesi sesudah tembakan acuan itu — sama dengan evaluasi-siklus.ts,
     // supaya angka di layar cocok dengan status alarm dan pesan WhatsApp.
     const acuanPrisma = await acuanBerlaku(site, idLog);
+    // Prisma yang dinonaktifkan sementara pada waktu sesi ini: tidak dinilai.
+    const nonaktif = await nonaktifPadaSite(site, datetime.slice(0, 19).replace("T", " "));
 
     // Get daily logs
     const dt = log.datetime;
@@ -248,6 +252,11 @@ export async function GET(request: NextRequest) {
           // Toleransi alat (mm) — klien menambahkannya ke ambang pergeseran
           // site saat menilai status prisma ini (components/monitoring/derive.ts).
           toleransi_mm: toleransi,
+          // Dinonaktifkan sementara pada waktu sesi ini: angkanya tetap, statusnya tidak dinilai.
+          nonaktif: (() => {
+            const n = nonaktif.get(idPrisma);
+            return n ? { teks: teksSingkatNonaktif(n), sampai: akhirNonaktif(n), alasan: n.alasan, oleh: n.oleh, id: n.id } : null;
+          })(),
           temp_tembak: {
             nama_prisma: namaPrisma,
             N0, E0, Z0,
@@ -355,7 +364,7 @@ export async function GET(request: NextRequest) {
               last_time,
               pergeseran_mm,
               kecepatan_mmd,
-              status_pergeseran: statusPergeseran(pergeseran_mm, siteConfig, toleransi),
+              status_pergeseran: nonaktif.has(idPrisma) ? null : statusPergeseran(pergeseran_mm, siteConfig, toleransi),
               status_kecepatan: statusKecepatan(kecepatan_mmd, siteConfig),
               series
             };

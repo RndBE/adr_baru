@@ -4,7 +4,8 @@ import { labelPrisma } from "@/lib/label-prisma";
 import { TINGKAT_ALARM, type PrismaAlarm, type TingkatAlarm } from "@/lib/alarm-ambang";
 import { JENDELA_LENCANA_MS, type KejadianRingkas } from "@/lib/aturan-kejadian";
 import { waktuDateLokal } from "@/components/monitoring/format";
-import { ringkasKejadian } from "@/lib/kejadian-alarm";
+import { ringkasKejadian, sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
+import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
 
 export const dynamic = "force-dynamic";
 
@@ -54,8 +55,16 @@ export async function GET() {
       ORDER BY ts.urutan, s.site, s.id_prisma
     `;
 
+    // Prisma yang dinonaktifkan sementara tidak dibunyikan dan tidak tampil
+    // di banner (lihat aturan-prisma-nonaktif.ts).
+    const kini = teksWaktuDb(sekarangDb()) as string;
+    const nonaktif = new Map<string, Set<string>>();
+    for (const s of new Set(rows.map((r) => r.site))) {
+      nonaktif.set(s, new Set((await nonaktifPadaSite(s, kini)).keys()));
+    }
     const data: PrismaAlarm[] = rows
       .filter((r) => (TINGKAT_ALARM as readonly string[]).includes(r.tingkat))
+      .filter((r) => !nonaktif.get(r.site)?.has(r.id_prisma))
       .map((r) => ({
         site: r.site,
         namaSite: r.nama,

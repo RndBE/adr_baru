@@ -23,7 +23,7 @@ export const HALAMAN_TERLARANG_GEOTECH = [
 ] as const;
 
 /** API yang boleh mengubah sesuatu bagi geotech. Selain ini, geotech hanya GET. */
-const API_UBAH_BOLEH = ["/api/kejadian-alarm/", "/api/export-excel", "/api/notifikasi"];
+const API_UBAH_BOLEH = ["/api/kejadian-alarm/", "/api/export-excel", "/api/notifikasi", "/api/prisma-nonaktif"];
 
 /** API yang bahkan GET-nya tidak untuk geotech: data akun dan kode akses. */
 const API_BACA_TERLARANG = ["/api/users", "/api/kode-akses", "/api/kontrol/get-config", "/api/kontrol/get-tilt"];

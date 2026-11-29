@@ -31,7 +31,7 @@ import { useSession } from "next-auth/react";
 import { LEVEL_GEOTECH } from "@/lib/akses-level";
 
 /** Akun geotech menangani alarm dengan login pribadinya, tanpa kode akses (akses-level.ts). */
-function usePerluKode(): boolean {
+export function usePerluKode(): boolean {
   const { data } = useSession();
   return (data?.user as { role?: string } | undefined)?.role !== LEVEL_GEOTECH;
 }

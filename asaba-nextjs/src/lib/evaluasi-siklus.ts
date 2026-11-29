@@ -43,6 +43,8 @@ import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type KeadaanPrisma } from "@/lib/peredam";
 import { pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
 import { petaNamaPrisma } from "@/lib/label-prisma";
+import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
+import { teksSingkatNonaktif } from "@/lib/aturan-prisma-nonaktif";
 import { nomorSlot } from "@/lib/step-record";
 import {
   kirimPeringatan,
@@ -313,6 +315,9 @@ export async function evaluasiSiklus(opsi: {
     const sekarangMs = waktuMsLokal(waktuDb) ?? Date.now();
 
     const petaKeadaan = new Map(keadaanLama.map((k) => [k.id_prisma, k]));
+    // Prisma yang dinonaktifkan sementara pada waktu siklus ini (lihat
+    // aturan-prisma-nonaktif.ts): tetap ditembak, tetapi diabaikan di bawah.
+    const nonaktif = await nonaktifPadaSite(site, waktuDb);
 
     const naik: BarisPerubahan[] = [];
     const pulih: BarisPerubahan[] = [];
@@ -338,6 +343,23 @@ export async function evaluasiSiklus(opsi: {
           `${tag} ${site} ${idPrisma}: bacaan ${(mentah / 1000).toFixed(1)} m melebihi batas wajar ` +
             `${(batasTakWajar / 1000).toFixed(1)} m — diperlakukan sebagai tidak terbaca`
         );
+      }
+
+      // ── Nonaktif sementara ──────────────────────────────────────────────────
+      //
+      // Tidak dinilai: tingkat dibekukan, calon dan hitungan gagal dibuang,
+      // tidak masuk kenaikan/pulih/gagal ditembak, tidak ikut tingkat site dan
+      // kejadian. siklus_terakhir tetap ditulis supaya siklusnya terhitung
+      // sudah dinilai.
+      const nonaktifIni = nonaktif.get(idPrisma);
+      if (nonaktifIni) {
+        semua.push({ idPrisma, tingkat: lama.tingkat, nilaiMm: mmSekarang, nonaktif: teksSingkatNonaktif(nonaktifIni) });
+        await prisma.statusPrisma.upsert({
+          where: { site_id_prisma: { site, id_prisma: idPrisma } },
+          create: { site, id_prisma: idPrisma, tingkat: lama.tingkat, siklus_terakhir: idLog, gagal_beruntun: 0 },
+          update: { siklus_terakhir: idLog, tingkat_calon: null, hitung_calon: 0, gagal_beruntun: 0 },
+        });
+        continue;
       }
 
       // ── Bacaan tidak sah: gagal ditembak, tak wajar, atau acuannya belum ada ─
@@ -445,8 +467,10 @@ export async function evaluasiSiklus(opsi: {
     // Kejadian dicatat LEBIH DULU: senyap dari konfirmasi operator dibaca dari
     // kejadian aktif, dan kejadian yang baru pulih harus sudah tertutup sebelum
     // perintah Aman dihitung.
-    const tingkatNow = tingkatSite(semua.map((p) => p.tingkat));
-    const puncak = prismaPuncak(semua);
+    // Prisma nonaktif tidak ikut menentukan tingkat site, sirene, dan kejadian.
+    const dinilai = semua.filter((p) => !p.nonaktif);
+    const tingkatNow = tingkatSite(dinilai.map((p) => p.tingkat));
+    const puncak = prismaPuncak(dinilai);
     // Keterangan bila kejadian baru dibuka tanpa bunyi (masa tenang), untuk pesan.
     const keteranganSirene = await catatKejadianAman({
       site,
@@ -456,7 +480,7 @@ export async function evaluasiSiklus(opsi: {
       waktuMs: sekarangMs,
       // Prisma yang naik sesudah konfirmasi membatalkan senyapnya, jadi
       // sinkronEws di bawah langsung menyalakan sirene lagi.
-      prisma: semua.map((p) => ({
+      prisma: dinilai.map((p) => ({
         idPrisma: p.idPrisma,
         tingkat: p.tingkat,
         // Hanya bacaan yang sah dan wajar (sama dengan yang menentukan tingkat).

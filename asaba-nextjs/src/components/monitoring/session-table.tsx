@@ -120,10 +120,20 @@ export function SessionTable({
                 </td>
                 <td className={cn(TD_ANGKA, "font-semibold")}>{fmt(p.geserMm)}</td>
                 <td className="border-b border-(--line) py-2.5 pl-3 pr-5">
-                  <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-(--ink)">
-                    <StatusDot status={p.status} />
-                    {p.status ?? "—"}
-                  </span>
+                  {p.nonaktif ? (
+                    <span
+                      title={`Prisma ${p.nonaktif} — tidak dinilai, tidak memicu alarm`}
+                      className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-(--ink-3)"
+                    >
+                      <span aria-hidden="true" className="size-2 rounded-full ring-1 ring-(--ink-3)" />
+                      Nonaktif
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-(--ink)">
+                      <StatusDot status={p.status} />
+                      {p.status ?? "—"}
+                    </span>
+                  )}
                 </td>
               </tr>
             ))

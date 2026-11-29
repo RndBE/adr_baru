@@ -40,6 +40,8 @@ export interface PengukuranRow {
    * respons lama: dianggap nol.
    */
   toleransi_mm?: number | null;
+  /** Prisma dinonaktifkan sementara pada waktu sesi ini — tidak dinilai. */
+  nonaktif?: { teks: string; sampai: string; alasan: string; oleh: string | null; id: number } | null;
   temp_tembak?: {
     /** Pembacaan acuan R0. */
     E0?: number;
@@ -118,6 +120,11 @@ export interface PrismaRingkas {
    * di atas sudah memperhitungkannya.
    */
   toleransiMm?: number;
+  /**
+   * Dinonaktifkan sementara pada sesi ini, mis. "nonaktif s.d. 29 Nov 12:00".
+   * `status` lalu null: prisma ini tidak dinilai.
+   */
+  nonaktif?: string;
   /** Koordinat UTM terkoreksi untuk denah. */
   e: number | null;
   n: number | null;
@@ -197,7 +204,8 @@ export function ringkasPrisma(
       bearing,
       arahTeks: arah?.teks || null,
       lajuMmd,
-      status: ambangPrisma && geserMm !== null ? statusPergeseran(geserMm, ambangPrisma) : null,
+      status: ambangPrisma && geserMm !== null && !row.nonaktif ? statusPergeseran(geserMm, ambangPrisma) : null,
+      nonaktif: row.nonaktif?.teks,
       statusLaju: ambang && lajuMmd !== null ? statusKecepatan(lajuMmd, ambang) : null,
       toleransiMm,
       e: tertembak ? parseNum(t.E1) : null,

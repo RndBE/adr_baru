@@ -335,6 +335,21 @@ cek(
   );
 }
 
+// ── Prisma nonaktif sementara di daftar ────────────────────────────────────────
+{
+  const r = ringkasan({
+    naik: [{ idPrisma: "P8", dari: "Normal", ke: "Waspada", nilaiMm: 31 }],
+    semua: [
+      { idPrisma: "P4", tingkat: "Normal", nilaiMm: 80, nonaktif: "nonaktif s.d. 29 Nov 12:00" },
+      { idPrisma: "P8", tingkat: "Waspada", nilaiMm: 31 },
+    ],
+    namaPrisma: { P4: "DF5", P8: "DF8" },
+  });
+  const t = susunTeks(r).split("\n");
+  cek("nonaktif: baris tanpa tingkat dan angka", t.includes("DF5 (P4) nonaktif s.d. 29 Nov 12:00"), true);
+  cek("nonaktif: prisma lain tetap biasa", t.includes("DF8 (P8) Waspada    31 mm"), true);
+}
+
 // ── Grup terpisah untuk ringkasan per jam ─────────────────────────────────────
 // 29 Nov 2026: pesan siklus (termasuk gagal ditembak) tetap ke grup alert EWS;
 // grup "Summary Hasil Penembakan (ADR)" hanya menerima ringkasan per jam.

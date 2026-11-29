@@ -46,6 +46,8 @@ import {
 } from "@/components/monitoring/format";
 import type { PengukuranRow } from "@/components/monitoring/derive";
 import { ambangDenganToleransi } from "@/lib/akurasi-rts";
+import { NonaktifPrisma } from "@/components/monitoring/nonaktif-prisma";
+import { labelPrisma } from "@/lib/label-prisma";
 import {
   batasSkala,
   fmtJamDari,
@@ -213,8 +215,9 @@ function DetailPrismaContent() {
     (geserMm !== null && geserMm > 0 && dxMm !== null && dyMm !== null
       ? bearingDari(dxMm, dyMm)
       : null);
+  // Prisma yang dinonaktifkan sementara pada sesi ini tidak dinilai.
   const status: StatusLabel | null =
-    ambang && geserMm !== null ? statusPergeseran(geserMm, ambang) : null;
+    ambang && geserMm !== null && !row?.nonaktif ? statusPergeseran(geserMm, ambang) : null;
   const berikut = status && ambang ? ambangBerikutnya(status, ambang) : null;
 
   const harian = row?.daily;
@@ -575,6 +578,15 @@ function DetailPrismaContent() {
           </Panel>
         ) : (
           <>
+            {/* Nonaktifkan sementara (aturan-prisma-nonaktif.ts): tombol, atau
+                keterangan bila prisma ini sedang nonaktif. */}
+            {siteSlug && row && (
+              <NonaktifPrisma
+                site={siteSlug}
+                idPrisma={String(row.id_prisma)}
+                label={labelPrisma(String(row.id_prisma), namaPrisma)}
+              />
+            )}
             {/* ══ Kartu prisma ══
                 Satu kartu putih rendah: teropong, identitas, putusan — tiga
                 zona dipisah garis tipis, dibaca satu baris di layar lebar.
@@ -650,7 +662,7 @@ function DetailPrismaContent() {
                         <span className="text-[12px] font-medium text-(--ink-3)">mm</span>
                         <span className="ml-1 inline-flex items-center gap-1.5 font-display text-[15px] font-bold text-(--ink)">
                           <StatusDot status={status} />
-                          {status ?? "Ambang belum diatur"}
+                          {row?.nonaktif ? "Nonaktif" : status ?? "Ambang belum diatur"}
                         </span>
                         {berikut && (
                           <span
