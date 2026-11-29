@@ -10,11 +10,30 @@ export interface TitikAmbang {
   geserMm: number;
   status: StatusLabel | null;
   /**
-   * Toleransi alat prisma ini (mm). Pita di sumbu adalah ambang SITE; status
-   * titik sudah memakai ambang site + toleransi ini, jadi titik hijau boleh
-   * berada sedikit di dalam pita Waspada.
+   * Toleransi alat prisma ini (mm). Status titik memakai ambang site +
+   * toleransi ini; letak titik di pita ikut digeser (letakPadaPita) supaya
+   * titik selalu jatuh di pita statusnya sendiri.
    */
   toleransiMm?: number;
+}
+
+/**
+ * Letak titik pada sumbu pita.
+ *
+ * Pita digambar menurut ambang SITE, sedangkan status tiap prisma memakai
+ * ambang site + toleransi alatnya. Tanpa penyesuaian, DF5 21,6 mm (ambang
+ * Waspada 28,4) berstatus Normal tetapi titiknya berada di pita Waspada.
+ *
+ * Bagian Normal direntang per prisma — 0…(batas + toleransi) dipetakan ke
+ * 0…batas — dan di atasnya titik digeser sebesar toleransi. Toleransi
+ * ditambahkan sama besar ke semua batas, jadi lebar pita Waspada dan Siaga
+ * tidak berubah dan pemetaannya menerus. Angka yang ditulis tetap pergeseran
+ * sebenarnya.
+ */
+export function letakPadaPita(mm: number, toleransiMm: number, batasWaspada: number): number {
+  if (!(toleransiMm > 0) || !(batasWaspada > 0)) return mm;
+  const batas = batasWaspada + toleransiMm;
+  return mm <= batas ? (mm * batasWaspada) / batas : mm - toleransiMm;
 }
 
 const W = 560;
@@ -47,7 +66,9 @@ function tataLapis(titik: { x: number }[], jarakMin: number): number[] {
  * Satu sumbu mendatar dalam mm. Pita di bawahnya diwarnai menurut ambang site
  * (Normal → Waspada → Siaga → Awas), dan setiap prisma sesi ini ditaruh sebagai
  * titik pada sumbu yang sama. Yang dibaca operator bukan angka satu per satu,
- * melainkan seberapa jauh gerombolan titik itu dari batas berikutnya.
+ * melainkan seberapa jauh gerombolan titik itu dari batas berikutnya. Bila
+ * prisma membawa toleransi alat, letaknya diukur terhadap ambangnya sendiri
+ * (letakPadaPita), bukan terhadap mm mentah.
  *
  * Berbeda dari mawar arah di Dashboard: di sana arah, di sini besaran terhadap
  * ambang.
@@ -66,7 +87,11 @@ export function ThresholdStrip({
   // Skala selalu memuat ambang Waspada supaya pergeseran kecil terbaca kecil,
   // dan melebar bila ada prisma yang sudah melewatinya.
   const batasWaspada = ambang?.geser.normalMax ?? 0;
-  const maksSkala = Math.max(maksData * 1.12, batasWaspada * 1.25, 1);
+  const adaToleransi = !!ambang && titik.some((t) => (t.toleransiMm ?? 0) > 0);
+  const letak = (t: TitikAmbang) =>
+    ambang ? letakPadaPita(t.geserMm, t.toleransiMm ?? 0, batasWaspada) : t.geserMm;
+  const maksLetak = titik.reduce((m, t) => Math.max(m, letak(t)), 0);
+  const maksSkala = Math.max(maksLetak * 1.12, batasWaspada * 1.25, 1);
   const lebarPlot = W - KIRI - KANAN;
   const X = (mm: number) => KIRI + (Math.min(mm, maksSkala) / maksSkala) * lebarPlot;
 
@@ -86,10 +111,12 @@ export function ThresholdStrip({
     }
   }
 
-  const titikPx = titik.map((t) => ({ ...t, x: X(t.geserMm) }));
+  const titikPx = titik.map((t) => ({ ...t, letak: letak(t), x: X(letak(t)) }));
   const lapis = tataLapis(titikPx, 11);
+  // Yang diberi label: yang paling dekat ke (atau paling jauh melewati) ambangnya
+  // sendiri — sama dengan yang paling kanan di pita.
   const terburuk = titikPx.reduce<(typeof titikPx)[number] | null>(
-    (a, b) => (a === null || b.geserMm > a.geserMm ? b : a),
+    (a, b) => (a === null || b.letak > a.letak ? b : a),
     null
   );
 
@@ -97,14 +124,16 @@ export function ThresholdStrip({
   for (const t of titik) if (t.status) hitung.set(t.status, (hitung.get(t.status) ?? 0) + 1);
   const legenda = URUTAN_STATUS.filter((s) => hitung.has(s));
 
-  // Tanda skala: 0, tiap batas ambang yang muat, dan ujung skala.
-  const tanda: { mm: number; utama: boolean }[] = [{ mm: 0, utama: false }];
+  // Tanda skala: 0, tiap batas ambang yang muat, dan ujung skala. Dengan
+  // toleransi, batas pita berarti "ambang site + toleransi prisma itu", jadi
+  // angkanya ditulis begitu, dan ujung skala tidak lagi bernilai mm tunggal.
+  const tanda: { mm: number; utama: boolean; teks: string }[] = [{ mm: 0, utama: false, teks: "0" }];
   if (ambang) {
     for (const v of [ambang.geser.normalMax, ambang.geser.waspadaMax, ambang.geser.siagaMax]) {
-      if (v < maksSkala) tanda.push({ mm: v, utama: true });
+      if (v < maksSkala) tanda.push({ mm: v, utama: true, teks: adaToleransi ? `${fmt(v, 0)}+tol` : fmt(v, 0) });
     }
   }
-  tanda.push({ mm: maksSkala, utama: false });
+  tanda.push({ mm: maksSkala, utama: false, teks: adaToleransi ? "" : fmt(maksSkala, 0) });
 
   return (
     <div className="w-full">
@@ -183,7 +212,7 @@ export function ThresholdStrip({
               fontFamily={FONT_MONO}
               fill="var(--console-ink-3)"
             >
-              {fmt(t.mm, 0)}
+              {t.teks}
             </text>
           </g>
         ))}
@@ -194,7 +223,7 @@ export function ThresholdStrip({
           fontFamily={FONT_MONO}
           fill="var(--console-ink-3)"
         >
-          mm dari acuan R0
+          {adaToleransi ? "mm dari acuan R0 · letak titik terhadap ambang tiap prisma" : "mm dari acuan R0"}
         </text>
 
         {kosong && (
@@ -278,8 +307,8 @@ export function ThresholdStrip({
       )}
       {ambang && titik.some((t) => (t.toleransiMm ?? 0) > 0) && (
         <p className="mt-1 text-[11px] leading-snug text-(--console-ink-3)">
-          Pita = ambang site. Status tiap prisma sudah ditambah toleransi alatnya (arahkan kursor ke
-          titik).
+          Batas pita = ambang site + toleransi alat tiap prisma, jadi tiap titik berada di pita
+          statusnya sendiri. Angka = pergeseran sebenarnya; arahkan kursor ke titik untuk ambangnya.
         </p>
       )}
     </div>
