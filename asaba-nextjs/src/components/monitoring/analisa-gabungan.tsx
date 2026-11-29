@@ -229,35 +229,46 @@ function DenahVektor({
 
 // ─── Tooltip grafik ──────────────────────────────────────────────────────────
 
+/**
+ * Isi tooltip: SEMUA prisma terpilih, urut seperti legenda. Prisma yang tidak
+ * terbaca pada titik waktu itu ditulis "—", bukan dihilangkan — garisnya
+ * disambung melewati titik itu (connectNulls), jadi tanpa tanda ini angka di
+ * garis bisa disangka bacaan sungguhan. Nilai diberi satuan mm.
+ */
 function TipGabungan({
   active,
   payload,
-  nama,
+  prisma,
+  tampilRata,
 }: {
   active?: boolean;
-  payload?: ReadonlyArray<{ dataKey?: string | number; value?: number; color?: string }>;
-  nama: Map<string, string>;
+  payload?: ReadonlyArray<{ payload?: Record<string, unknown> }>;
+  prisma: ReadonlyArray<{ kunci: string; nama: string }>;
+  tampilRata: boolean;
 }) {
   if (!active || !payload || payload.length === 0) return null;
-  const p = payload[0] as unknown as { payload?: { ts?: number } };
-  const ts = p.payload?.ts;
-  const isi = payload.filter((d) => typeof d.value === "number");
+  const baris = payload[0]?.payload ?? {};
+  const ts = typeof baris.ts === "number" ? baris.ts : undefined;
+  const nilai = (kunci: string) => (typeof baris[kunci] === "number" ? (baris[kunci] as number) : null);
+  const item = [
+    ...prisma.map((p, i) => ({ kunci: p.kunci, label: p.nama.replace(/_/g, " "), warna: warnaSeri(i), rata: false })),
+    ...(tampilRata ? [{ kunci: "rata", label: "Rata-rata", warna: "#fff", rata: true }] : []),
+  ];
   return (
-    <div className="max-h-[280px] overflow-hidden rounded-[10px] bg-(--ink) px-3 py-2.5 text-[12px] text-white shadow-lg">
+    <div className="max-h-[320px] overflow-hidden rounded-[10px] bg-(--ink) px-3 py-2.5 text-[12px] text-white shadow-lg">
       {ts !== undefined && (
         <p className="font-mono tabular-nums text-white/65">{fmtWaktuPenuh(ts, { detik: false })}</p>
       )}
       <ul className="mt-1.5 space-y-0.5">
-        {isi.map((d) => {
-          const kunci = String(d.dataKey);
-          const rata = kunci === "rata";
+        {item.map((d) => {
+          const v = nilai(d.kunci);
           return (
-            <li key={kunci} className="flex items-center gap-2">
-              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: rata ? "#fff" : d.color }} />
-              <span className={cn("min-w-0 truncate", rata ? "font-semibold" : "text-white/80")}>
-                {rata ? "Rata-rata" : (nama.get(kunci) ?? kunci).replace(/_/g, " ")}
+            <li key={d.kunci} className="flex items-center gap-2">
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: d.warna, opacity: v === null ? 0.35 : 1 }} />
+              <span className={cn("min-w-0 truncate", d.rata ? "font-semibold" : "text-white/80")}>{d.label}</span>
+              <span className={cn("ml-auto pl-3 font-mono tabular-nums", v === null && "text-white/45")}>
+                {v === null ? "—" : `${fmt(v)} mm`}
               </span>
-              <span className="ml-auto font-mono tabular-nums">{fmt(d.value)}</span>
             </li>
           );
         })}
@@ -360,7 +371,6 @@ export function AnalisaGabungan({
     return seriGabungan(dipakai.map((p) => ({ id: p.id, nama: p.nama, seri: peta.get(p.id) ?? [] })));
   }, [hasil, seriBasis]);
 
-  const namaSeri = useMemo(() => new Map(seri.prisma.map((p) => [p.kunci, p.nama])), [seri]);
 
   // Garis Waspada di grafik mengikuti aturan alarm: ambang site ditambah
   // toleransi alat tiap prisma (makin jauh prismanya, makin besar). Satu prisma
@@ -744,7 +754,7 @@ export function AnalisaGabungan({
                         width={56}
                       />
                       <Tooltip
-                        content={<TipGabungan nama={namaSeri} />}
+                        content={<TipGabungan prisma={seri.prisma} tampilRata={tampilRata} />}
                         cursor={{ stroke: "var(--ink-3)", strokeDasharray: "3 3" }}
                         isAnimationActive={false}
                       />
