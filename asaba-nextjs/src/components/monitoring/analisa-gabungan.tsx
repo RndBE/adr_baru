@@ -779,7 +779,11 @@ export function AnalisaGabungan({
                           dot={false}
                           activeDot={{ r: 3.5 }}
                           isAnimationActive={false}
-                          connectNulls={false}
+                          // Disambung melewati running yang prisma ini tidak
+                          // terbaca: garis yang putus-putus menyisakan potongan
+                          // pendek yang terbaca seperti lonjakan (diminta 29 Nov
+                          // 2026). Titik yang hilang tetap tidak digambar.
+                          connectNulls
                         />
                       ))}
                       {/* Rata-rata digambar terakhir supaya berada di atas seri
@@ -794,7 +798,7 @@ export function AnalisaGabungan({
                           dot={false}
                           activeDot={{ r: 4.5 }}
                           isAnimationActive={false}
-                          connectNulls={false}
+                          connectNulls
                         />
                       )}
                     </LineChart>
