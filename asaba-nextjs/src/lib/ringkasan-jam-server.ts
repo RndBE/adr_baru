@@ -1,0 +1,179 @@
+/**
+ * Pelaksana ringkasan per jam — sisi basis data dan WhatsApp.
+ *
+ * Dipanggil cron server tiap menit lewat POST /api/jadwal-running/ringkasan-jam.
+ * Untuk tiap site aktif yang punya grup ringkasan (WHATSAPP_TO_PENEMBAKAN),
+ * jam yang baru lewat diproses sekali: penandanya baris ringkasan_jam (migrasi
+ * 030) yang diklaim dengan INSERT IGNORE sebelum apa pun dihitung, jadi dua
+ * panggilan cron yang berdekatan tidak mengirim dua kali.
+ *
+ * Hitungannya mengikuti evaluasi-siklus.ts: pergeseran tiap bacaan terhadap
+ * acuan yang berlaku (acuan baru pembaruan arah bidik, selain itu R0),
+ * bacaan tak wajar dibuang, dan ambang Waspada prisma = ambang site +
+ * toleransi alat. Aturan teks dan hitungannya di ringkasan-jam.ts.
+ */
+import { prisma } from "@/lib/prisma";
+import { getSite } from "@/lib/sites";
+import { acuanBerlaku } from "@/lib/acuan-prisma";
+import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
+import { batasTakWajarMm } from "@/lib/peredam";
+import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
+import { statusPergeseran } from "@/lib/ambang";
+import { nfloat } from "@/lib/coordinates";
+import { nomorSlot } from "@/lib/step-record";
+import { labelPrisma } from "@/lib/label-prisma";
+import { sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
+import { kirimTeksWhatsapp, tujuanWhatsapp } from "@/lib/kirim-peringatan";
+import { type BacaanRunning, rekapJam, susunRingkasanJam } from "@/lib/ringkasan-jam";
+
+/**
+ * Jendela pemrosesan sesudah jam berakhir, menit. Running terakhir jam itu
+ * (mis. 13:51) baru selesai beberapa menit kemudian, jadi tunggu dulu; dan
+ * jam yang sudah lama lewat (server mati) tidak dikirim terlambat.
+ */
+const MENIT_MULAI = 8;
+const MENIT_AKHIR = 40;
+
+export interface HasilRingkasanJam {
+  site: string;
+  jam: string;
+  hasil: "dikirim" | "tidak-perlu" | "gagal";
+  jumlahRunning: number;
+  jumlahPrisma: number;
+  galat?: string;
+}
+
+type BarisSesi = BarisRts & { id: number | bigint; sensor1: string };
+
+/** Ringkas jam yang baru lewat untuk semua site aktif yang punya grup ringkasan. */
+export async function jalankanRingkasanJam(sekarang: Date = sekarangDb()): Promise<HasilRingkasanJam[]> {
+  const akhir = new Date(sekarang.getTime());
+  akhir.setUTCMinutes(0, 0, 0);
+  const lewatMenit = (sekarang.getTime() - akhir.getTime()) / 60000;
+  if (lewatMenit < MENIT_MULAI || lewatMenit >= MENIT_AKHIR) return [];
+  const mulai = new Date(akhir.getTime() - 3600_000);
+  const jamMulai = teksWaktuDb(mulai) as string;
+  const jamAkhir = teksWaktuDb(akhir) as string;
+
+  const site = await prisma.site.findMany({ where: { aktif: true }, select: { slug: true } });
+  const hasil: HasilRingkasanJam[] = [];
+  for (const { slug } of site) {
+    if (tujuanWhatsapp(slug, "penembakan").length === 0) continue;
+
+    // Klaim jam ini. 0 baris = sudah diproses panggilan sebelumnya.
+    const klaim = await prisma.$executeRaw`
+      INSERT IGNORE INTO ringkasan_jam (site, jam, hasil, dibuat)
+      VALUES (${slug}, ${jamMulai}, 'diproses', ${teksWaktuDb(sekarang)})
+    `;
+    if (klaim === 0) continue;
+
+    let h: HasilRingkasanJam;
+    try {
+      h = await ringkasSatuSite(slug, jamMulai, jamAkhir);
+    } catch (e) {
+      h = {
+        site: slug,
+        jam: jamMulai,
+        hasil: "gagal",
+        jumlahRunning: 0,
+        jumlahPrisma: 0,
+        galat: (e instanceof Error ? e.message : String(e)).slice(0, 250),
+      };
+    }
+    await prisma.$executeRaw`
+      UPDATE ringkasan_jam
+      SET hasil = ${h.hasil}, jumlah_running = ${h.jumlahRunning}, jumlah_prisma = ${h.jumlahPrisma},
+          galat = ${h.galat ?? null}
+      WHERE site = ${slug} AND jam = ${jamMulai}
+    `;
+    hasil.push(h);
+  }
+  return hasil;
+}
+
+export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: string): Promise<HasilRingkasanJam> {
+  const kosong = (galat?: string): HasilRingkasanJam => ({
+    site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: 0, jumlahPrisma: 0, galat,
+  });
+
+  const cfg = await getSite(site);
+  const r0 = await prisma.logKontrol.findFirst({ where: { site, r0: 1 }, select: { id_log: true } });
+  if (!r0) return kosong("tidak ada sesi R0");
+
+  const [sesi, prismaSite, barisR0] = await Promise.all([
+    prisma.$queryRaw<Array<{ id_log: string }>>`
+      SELECT id_log FROM log_kontrol
+      WHERE site = ${site} AND datetime >= ${jamMulai} AND datetime < ${jamAkhir}
+      ORDER BY datetime ASC
+    `,
+    prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
+      SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site}
+    `,
+    prisma.$queryRaw<BarisSesi[]>`
+      SELECT id, sensor1, sensor7, sensor8, sensor9, sensor10
+      FROM rts WHERE id_kontrol = ${r0.id_log} ORDER BY id ASC
+    `,
+  ]);
+  if (sesi.length === 0 || prismaSite.length === 0) return kosong();
+
+  const urutan = prismaSite
+    .map((p) => p.id_prisma)
+    .sort((a, b) => (nomorSlot(a) ?? Infinity) - (nomorSlot(b) ?? Infinity) || a.localeCompare(b));
+  const nama = new Map(prismaSite.map((p) => [p.id_prisma, p.nama_prisma]));
+
+  // Acuan R0: tembakan PERTAMA tiap prisma di sesi R0, sama dengan evaluasi-siklus.ts.
+  const acuanR0 = new Map<string, BarisRts>();
+  for (const b of barisR0) if (b.sensor1 && !acuanR0.has(b.sensor1)) acuanR0.set(b.sensor1, b);
+
+  const ambang = cfg.thresholds;
+  const batasTakWajar = batasTakWajarMm(ambang);
+
+  const running: BacaanRunning[][] = [];
+  for (const { id_log: idLog } of sesi) {
+    const [baris, acuanBaru] = await Promise.all([
+      prisma.$queryRaw<BarisSesi[]>`
+        SELECT id, sensor1, sensor7, sensor8, sensor9, sensor10
+        FROM rts WHERE id_kontrol = ${idLog} ORDER BY id ASC
+      `,
+      acuanBerlaku(site, idLog),
+    ]);
+    // Tembakan TERAKHIR tiap prisma di running ini — percobaan ulang menimpa yang gagal.
+    const sekarang = new Map<string, BarisRts>();
+    for (const b of baris) if (b.sensor1 && b.sensor1 !== "0") sekarang.set(b.sensor1, b);
+    if (sekarang.size === 0) continue;
+
+    running.push(
+      urutan.map((idPrisma) => {
+        const ini = sekarang.get(idPrisma);
+        const acuan = acuanBaru.get(idPrisma)?.baris ?? acuanR0.get(idPrisma);
+        const jarakM = nfloat(ini?.sensor7) || nfloat(acuan?.sensor7);
+        const ambangPrisma = ambangDenganToleransi(ambang, toleransiMm(jarakM, cfg.akurasiRts));
+        const mentah = pergeseranMm(ini, acuan, cfg.rotation);
+        const mm = mentah !== null && mentah <= batasTakWajar ? mentah : null;
+        return {
+          idPrisma,
+          mm,
+          tingkat: mm === null ? null : statusPergeseran(mm, ambangPrisma),
+          batasWaspadaMm: ambangPrisma.geser.normalMax,
+        };
+      })
+    );
+  }
+  if (running.length === 0) return kosong();
+
+  const rekap = rekapJam(running, urutan);
+  const jumlahPrisma = rekap.filter((r) => r.diAtas > 0).length;
+  const teks = susunRingkasanJam({
+    namaSite: cfg.nama,
+    jamMulai,
+    jumlahRunning: running.length,
+    rekap,
+    label: (id) => labelPrisma(id, nama.get(id)),
+  });
+  if (!teks) return { site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: running.length, jumlahPrisma };
+
+  const kirim = await kirimTeksWhatsapp(site, teks, "penembakan");
+  return kirim.ok
+    ? { site, jam: jamMulai, hasil: "dikirim", jumlahRunning: running.length, jumlahPrisma }
+    : { site, jam: jamMulai, hasil: "gagal", jumlahRunning: running.length, jumlahPrisma, galat: kirim.galat.slice(0, 250) };
+}

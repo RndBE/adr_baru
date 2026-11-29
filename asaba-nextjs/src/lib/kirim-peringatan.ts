@@ -594,37 +594,31 @@ export function chatIdWhatsapp(mentah: string): string | null {
 /**
  * Jenis pesan WhatsApp, menentukan grup tujuannya.
  *
- * - "alert": perubahan tingkat (naik, pulih) dan tindak lanjutnya (dikonfirmasi,
- *   diverifikasi, bunyi dimatikan, acuan baru) — grup piket (WHATSAPP_TO).
- * - "penembakan": kabar hasil penembakan yang bukan alarm, yaitu prisma gagal
- *   ditembak beberapa siklus beruntun — grup terpisah (WHATSAPP_TO_PENEMBAKAN),
- *   supaya grup alert hanya berisi hal yang harus ditindaklanjuti. Diminta
- *   29 Nov 2026: grup "Summary Hasil Penembakan (ADR)".
+ * - "alert": SEMUA pesan siklus (naik, pulih, prisma gagal ditembak) dan tindak
+ *   lanjutnya (dikonfirmasi, diverifikasi, bunyi dimatikan, acuan baru) — grup
+ *   piket (WHATSAPP_TO).
+ * - "penembakan": ringkasan per jam hasil penembakan (src/lib/ringkasan-jam.ts)
+ *   — grup "Summary Hasil Penembakan (ADR)" (WHATSAPP_TO_PENEMBAKAN).
+ *
+ * 29 Nov 2026: pesan gagal ditembak sempat dikirim ke grup Summary, lalu
+ * dikembalikan ke grup alert atas permintaan; grup Summary kini hanya berisi
+ * ringkasan per jam.
  */
 export type JenisPesanWa = "alert" | "penembakan";
 
 /**
- * Pesan siklus tanpa naik dan tanpa pulih — yang tersisa hanya prisma gagal
- * ditembak — adalah kabar hasil penembakan. Begitu ada perubahan tingkat,
- * pesannya alert walau ikut memuat baris gagal ditembak.
- */
-export function jenisPesanSiklus(r: RingkasanSiklus): JenisPesanWa {
-  return r.naik.length === 0 && r.pulih.length === 0 && r.hilang.length > 0 ? "penembakan" : "alert";
-}
-
-/**
  * Tujuan WhatsApp untuk sebuah site. Aturan kuncinya sama dengan kanal lain.
  *
- * Tujuan "penembakan" jatuh ke tujuan alert bila belum disetel: kabar yang
- * belum punya grup sendiri tetap sampai ke grup lama, tidak hilang.
+ * Tujuan "penembakan" TIDAK jatuh ke grup alert bila belum disetel: ringkasan
+ * per jam bukan alarm, dan tanpa grupnya sendiri lebih baik tidak dikirim
+ * daripada meramaikan grup piket.
  */
 export function tujuanWhatsapp(site: string, jenis: JenisPesanWa = "alert"): string[] {
   const kunci = kunciSite(site);
-  const alert = process.env[`WHATSAPP_TO_${kunci}`] || process.env.WHATSAPP_TO || "";
   const mentah =
     jenis === "penembakan"
-      ? process.env[`WHATSAPP_TO_PENEMBAKAN_${kunci}`] || process.env.WHATSAPP_TO_PENEMBAKAN || alert
-      : alert;
+      ? process.env[`WHATSAPP_TO_PENEMBAKAN_${kunci}`] || process.env.WHATSAPP_TO_PENEMBAKAN || ""
+      : process.env[`WHATSAPP_TO_${kunci}`] || process.env.WHATSAPP_TO || "";
   const terlihat = new Set<string>();
   const hasil: string[] = [];
   for (const bagian of mentah.split(/[,;\s]+/)) {
@@ -707,7 +701,7 @@ async function kirimSatuWa(
 }
 
 export async function kirimWhatsapp(site: string, r: RingkasanSiklus): Promise<HasilKirim> {
-  return kirimTeksWhatsapp(site, susunTeksWa(r), jenisPesanSiklus(r));
+  return kirimTeksWhatsapp(site, susunTeksWa(r));
 }
 
 /** Teks bebas ke tujuan WhatsApp site — dipakai juga oleh pesan konfirmasi/verifikasi. */

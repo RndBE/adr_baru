@@ -11,7 +11,6 @@
 import http from "node:http";
 import {
   chatIdWhatsapp,
-  jenisPesanSiklus,
   kirimWhatsapp,
   kirimPeringatan,
   penerimaEmail,
@@ -336,23 +335,13 @@ cek(
   );
 }
 
-// ── Grup terpisah untuk hasil penembakan ─────────────────────────────────────
-// Diminta 29 Nov 2026: pesan "gagal ditembak" ke grup "Summary Hasil
-// Penembakan (ADR)", alert tetap di grup "alert EWS".
+// ── Grup terpisah untuk ringkasan per jam ─────────────────────────────────────
+// 29 Nov 2026: pesan siklus (termasuk gagal ditembak) tetap ke grup alert EWS;
+// grup "Summary Hasil Penembakan (ADR)" hanya menerima ringkasan per jam.
 {
-  const hilangSaja = ringkasan({ hilang: [{ idPrisma: "P4", siklus: 3 }] });
-  const naikDanHilang = ringkasan({
-    naik: [{ idPrisma: "P2", dari: "Normal", ke: "Waspada", nilaiMm: 35 }],
-    hilang: [{ idPrisma: "P4", siklus: 3 }],
-  });
-  const pulihSaja = ringkasan({ pulih: [{ idPrisma: "P3", dari: "Siaga", ke: "Normal", nilaiMm: 12 }] });
-  cek("jenis: gagal ditembak saja = penembakan", jenisPesanSiklus(hilangSaja), "penembakan");
-  cek("jenis: ada kenaikan = alert walau ada gagal ditembak", jenisPesanSiklus(naikDanHilang), "alert");
-  cek("jenis: pulih = alert", jenisPesanSiklus(pulihSaja), "alert");
-
   bersihkanEnv();
   process.env.WHATSAPP_TO = "120363434438029090";
-  cek("penembakan tanpa grup sendiri: jatuh ke grup alert", tujuanWhatsapp("kolam_bpp", "penembakan"), ["120363434438029090@g.us"]);
+  cek("penembakan tanpa grup sendiri: tidak jatuh ke grup alert", tujuanWhatsapp("kolam_bpp", "penembakan"), []);
   process.env.WHATSAPP_TO_PENEMBAKAN = "120363432535688222@g.us";
   cek("penembakan: grup sendiri", tujuanWhatsapp("kolam_bpp", "penembakan"), ["120363432535688222@g.us"]);
   cek("alert: tetap grup alert", tujuanWhatsapp("kolam_bpp"), ["120363434438029090@g.us"]);

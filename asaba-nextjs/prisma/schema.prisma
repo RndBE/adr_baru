@@ -812,3 +812,23 @@ model LogPeringatan {
   @@index([site, waktu], map: "log_peringatan_site_waktu_idx")
   @@map("log_peringatan")
 }
+
+/// Ringkasan per jam ke grup WhatsApp hasil penembakan (migrasi 030). Satu
+/// baris per (site, jam) — penanda bahwa jam itu sudah diproses, supaya cron
+/// tiap menit tidak mengirim dua kali. Lihat src/lib/ringkasan-jam.ts.
+model RingkasanJam {
+  id             Int      @id @default(autoincrement())
+  site           String   @db.VarChar(50)
+  /// Awal jam yang diringkas, jam dinding WIB.
+  jam            DateTime @db.DateTime(0)
+  jumlah_running Int      @default(0)
+  /// Prisma yang sedikitnya sekali di atas ambang Waspada.
+  jumlah_prisma  Int      @default(0)
+  /// 'diproses', 'dikirim', 'tidak-perlu', 'gagal'.
+  hasil          String   @default("diproses") @db.VarChar(20)
+  galat          String?  @db.VarChar(255)
+  dibuat         DateTime @db.DateTime(0)
+
+  @@unique([site, jam], map: "ringkasan_jam_site_jam")
+  @@map("ringkasan_jam")
+}
