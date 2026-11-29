@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronDown, Download, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { IsiRentang, lamaHari } from "./rentang-waktu";
+
+/** Batas rentang Unduh Excel — sama dengan /api/hasil-pengukuran/rentang. */
+export const MAKS_HARI_EXCEL = 31;
+
+type Mode = "running" | "rentang";
+
+const tombol =
+  "inline-flex h-9 cursor-pointer items-center gap-2 rounded-[9px] px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/50 disabled:cursor-not-allowed disabled:opacity-50";
+
+/**
+ * Tombol Unduh Excel Hasil Pengukuran dengan dua pilihan: running yang sedang
+ * dipilih (berkas lama, tidak berubah) atau semua running site itu pada satu
+ * rentang tanggal.
+ *
+ * Rentang ditahan sebagai draf sampai "Unduh" ditekan, seperti RentangWaktu.
+ */
+export function UnduhExcelMenu({
+  labelRunning,
+  bisaRunning,
+  bisaRentang,
+  tanggalAwal,
+  mengunduh,
+  onRunning,
+  onRentang,
+}: {
+  /** Tanggal running terpilih yang sudah diformat, mis. "29-11-2026 12:11". */
+  labelRunning: string | null;
+  bisaRunning: boolean;
+  bisaRentang: boolean;
+  /** Tanggal bawaan rentang: tanggal running terpilih. */
+  tanggalAwal: Date;
+  mengunduh: boolean;
+  onRunning: () => void;
+  onRentang: (dari: Date, sampai: Date, jamDari: string, jamSampai: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("running");
+  const [dari, setDari] = useState<Date>(tanggalAwal);
+  const [sampai, setSampai] = useState<Date>(tanggalAwal);
+  const [jamDari, setJamDari] = useState("00:00");
+  const [jamSampai, setJamSampai] = useState("23:59");
+
+  const buka = (o: boolean) => {
+    if (o) {
+      // Tiap dibuka mulai dari running terpilih dan tanggalnya — draf yang
+      // ditinggalkan tidak boleh muncul lagi seolah-olah sedang berlaku.
+      setMode(bisaRunning ? "running" : "rentang");
+      setDari(tanggalAwal);
+      setSampai(tanggalAwal);
+      setJamDari("00:00");
+      setJamSampai("23:59");
+    }
+    setOpen(o);
+  };
+
+  const hari = lamaHari(dari, sampai);
+  const terlaluLama = hari > MAKS_HARI_EXCEL;
+  const bisaUnduh = mode === "running" ? bisaRunning : bisaRentang && !terlaluLama;
+
+  const unduh = () => {
+    if (!bisaUnduh) return;
+    setOpen(false);
+    if (mode === "running") onRunning();
+    else onRentang(dari, sampai, jamDari, jamSampai);
+  };
+
+  const PILIHAN: { id: Mode; label: string; boleh: boolean }[] = [
+    { id: "running", label: "Running terpilih", boleh: bisaRunning },
+    { id: "rentang", label: "Rentang tanggal", boleh: bisaRentang },
+  ];
+
+  return (
+    <Popover open={open} onOpenChange={buka}>
+      <PopoverTrigger
+        disabled={mengunduh || (!bisaRunning && !bisaRentang)}
+        title={
+          !bisaRunning && !bisaRentang
+            ? "Tidak ada data untuk diunduh"
+            : "Unduh catatan ukur sebagai Excel — running ini atau satu rentang tanggal"
+        }
+        className={cn(tombol, "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
+      >
+        {mengunduh ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+        Unduh Excel
+        <ChevronDown className="size-3.5 text-(--ink-3)" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        className="tema-monitoring w-auto max-w-[calc(100vw-2rem)] rounded-[14px] border-(--line) bg-white p-4 shadow-xl"
+      >
+        <div
+          role="tablist"
+          aria-label="Data yang diunduh"
+          className="inline-flex gap-1 rounded-[10px] bg-(--paper) p-1 ring-1 ring-(--line)"
+        >
+          {PILIHAN.map(({ id, label, boleh }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mode === id}
+              disabled={!boleh}
+              onClick={() => setMode(id)}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center rounded-[7px] px-3 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40 disabled:cursor-not-allowed disabled:opacity-40",
+                mode === id ? "bg-white text-(--ink) shadow-sm" : "text-(--ink-3) hover:text-(--ink-2)"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "running" ? (
+          <p className="mt-3 max-w-[340px] text-[12.5px] leading-relaxed text-(--ink-2)">
+            Catatan ukur running{" "}
+            <span className="font-mono font-medium tabular-nums text-(--ink)">{labelRunning ?? "—"}</span>, sama
+            dengan tabel di halaman ini.
+          </p>
+        ) : (
+          <div className="mt-3">
+            <IsiRentang
+              dari={dari}
+              sampai={sampai}
+              jamDari={jamDari}
+              jamSampai={jamSampai}
+              setDari={setDari}
+              setSampai={setSampai}
+              setJamDari={setJamDari}
+              setJamSampai={setJamSampai}
+            />
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <span className={cn("text-[12px]", terlaluLama && mode === "rentang" ? "text-red-700" : "text-(--ink-3)")}>
+            {mode === "rentang" ? (
+              <>
+                <span className="font-mono tabular-nums">{hari}</span> hari · semua running site ini, satu baris per
+                prisma. Maks. {MAKS_HARI_EXCEL} hari.
+              </>
+            ) : (
+              "Satu baris per prisma."
+            )}
+          </span>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className={cn(tombol, "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={unduh}
+              disabled={!bisaUnduh}
+              className={cn(tombol, "bg-(--navy) text-white hover:bg-(--navy-deep)")}
+            >
+              <Download className="size-4" />
+              Unduh
+            </button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

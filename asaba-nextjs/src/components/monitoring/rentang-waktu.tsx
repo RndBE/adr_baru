@@ -128,59 +128,16 @@ export function RentangWaktu({
         sideOffset={8}
         className="tema-monitoring w-auto max-w-[calc(100vw-2rem)] rounded-[14px] border-(--line) bg-white p-4 shadow-xl"
       >
-        <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-          <span className="inline-flex h-9 items-center gap-2 rounded-[9px] bg-(--paper) px-3 font-medium text-(--ink) ring-1 ring-(--line)">
-            <CalendarIcon className="size-4 text-(--ink-3)" />
-            {fmtTanggalPanjang(tDari)}
-          </span>
-          <Select value={tJamDari} onValueChange={(v) => v && setTJamDari(v)}>
-            <SelectTrigger className="h-9 w-[92px] cursor-pointer rounded-[9px] border-0 bg-(--paper) px-3 font-mono text-[12.5px] tabular-nums text-(--ink) shadow-none ring-1 ring-(--line)">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false} side="bottom" sideOffset={4} className="max-h-[240px] rounded-[10px] p-1">
-              {JAM_DARI.map((h) => (
-                <SelectItem key={h} value={h} className="cursor-pointer justify-center rounded-md py-1.5 font-mono text-[12px]">
-                  {h}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="px-1 text-(--ink-3)">sampai</span>
-          <span className="inline-flex h-9 items-center gap-2 rounded-[9px] bg-(--paper) px-3 font-medium text-(--ink) ring-1 ring-(--line)">
-            <CalendarIcon className="size-4 text-(--ink-3)" />
-            {fmtTanggalPanjang(tSampai)}
-          </span>
-          <Select value={tJamSampai} onValueChange={(v) => v && setTJamSampai(v)}>
-            <SelectTrigger className="h-9 w-[92px] cursor-pointer rounded-[9px] border-0 bg-(--paper) px-3 font-mono text-[12.5px] tabular-nums text-(--ink) shadow-none ring-1 ring-(--line)">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false} side="bottom" sideOffset={4} className="max-h-[240px] rounded-[10px] p-1">
-              {JAM_SAMPAI.map((h) => (
-                <SelectItem key={h} value={h} className="cursor-pointer justify-center rounded-md py-1.5 font-mono text-[12px]">
-                  {h}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div
-          className="mt-3 rounded-[12px] ring-1 ring-(--line)"
-          style={{ "--primary": "var(--navy)", "--muted": "#e8e8f0" } as CSSProperties}
-        >
-          <Calendar
-            mode="range"
-            numberOfMonths={2}
-            defaultMonth={tDari}
-            selected={{ from: tDari, to: tSampai }}
-            onSelect={(r) => {
-              if (!r?.from) return;
-              setTDari(r.from);
-              setTSampai(r.to ?? r.from);
-            }}
-            className="p-3"
-          />
-        </div>
+        <IsiRentang
+          dari={tDari}
+          sampai={tSampai}
+          jamDari={tJamDari}
+          jamSampai={tJamSampai}
+          setDari={setTDari}
+          setSampai={setTSampai}
+          setJamDari={setTJamDari}
+          setJamSampai={setTJamSampai}
+        />
 
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className="text-[12px] text-(--ink-3)">
@@ -206,5 +163,88 @@ export function RentangWaktu({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Isi pemilih rentang — tanggal + jam mulai/selesai di atas, kalender dua bulan
+ * di bawah — tanpa popover dan tombolnya. Dipakai RentangWaktu dan menu Unduh
+ * Excel di Hasil Pengukuran; nilainya draf milik pemanggil.
+ */
+export function IsiRentang({
+  dari: tDari,
+  sampai: tSampai,
+  jamDari: tJamDari,
+  jamSampai: tJamSampai,
+  setDari: setTDari,
+  setSampai: setTSampai,
+  setJamDari: setTJamDari,
+  setJamSampai: setTJamSampai,
+}: {
+  dari: Date;
+  sampai: Date;
+  jamDari: string;
+  jamSampai: string;
+  setDari: (d: Date) => void;
+  setSampai: (d: Date) => void;
+  setJamDari: (j: string) => void;
+  setJamSampai: (j: string) => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+        <span className="inline-flex h-9 items-center gap-2 rounded-[9px] bg-(--paper) px-3 font-medium text-(--ink) ring-1 ring-(--line)">
+          <CalendarIcon className="size-4 text-(--ink-3)" />
+          {fmtTanggalPanjang(tDari)}
+        </span>
+        <Select value={tJamDari} onValueChange={(v) => v && setTJamDari(v)}>
+          <SelectTrigger className="h-9 w-[92px] cursor-pointer rounded-[9px] border-0 bg-(--paper) px-3 font-mono text-[12.5px] tabular-nums text-(--ink) shadow-none ring-1 ring-(--line)">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} side="bottom" sideOffset={4} className="max-h-[240px] rounded-[10px] p-1">
+            {JAM_DARI.map((h) => (
+              <SelectItem key={h} value={h} className="cursor-pointer justify-center rounded-md py-1.5 font-mono text-[12px]">
+                {h}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="px-1 text-(--ink-3)">sampai</span>
+        <span className="inline-flex h-9 items-center gap-2 rounded-[9px] bg-(--paper) px-3 font-medium text-(--ink) ring-1 ring-(--line)">
+          <CalendarIcon className="size-4 text-(--ink-3)" />
+          {fmtTanggalPanjang(tSampai)}
+        </span>
+        <Select value={tJamSampai} onValueChange={(v) => v && setTJamSampai(v)}>
+          <SelectTrigger className="h-9 w-[92px] cursor-pointer rounded-[9px] border-0 bg-(--paper) px-3 font-mono text-[12.5px] tabular-nums text-(--ink) shadow-none ring-1 ring-(--line)">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} side="bottom" sideOffset={4} className="max-h-[240px] rounded-[10px] p-1">
+            {JAM_SAMPAI.map((h) => (
+              <SelectItem key={h} value={h} className="cursor-pointer justify-center rounded-md py-1.5 font-mono text-[12px]">
+                {h}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+  
+      <div
+        className="mt-3 rounded-[12px] ring-1 ring-(--line)"
+        style={{ "--primary": "var(--navy)", "--muted": "#e8e8f0" } as CSSProperties}
+      >
+        <Calendar
+          mode="range"
+          numberOfMonths={2}
+          defaultMonth={tDari}
+          selected={{ from: tDari, to: tSampai }}
+          onSelect={(r) => {
+            if (!r?.from) return;
+            setTDari(r.from);
+            setTSampai(r.to ?? r.from);
+          }}
+          className="p-3"
+        />
+      </div>
+    </>
   );
 }

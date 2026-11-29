@@ -8,7 +8,6 @@ import {
   Box,
   ChevronLeft,
   ChevronRight,
-  Download,
   Loader2,
   Map as MapIcon,
   Ruler,
@@ -44,8 +43,24 @@ import {
 import { fmtDate, fmtJam, fmtTanggal } from "@/components/monitoring/format";
 import {
   buatExcelHasilPengukuran,
+  buatExcelHasilPengukuranRentang,
   namaBerkasExcel,
+  namaBerkasExcelRentang,
 } from "@/lib/excel-hasil-pengukuran";
+import { UnduhExcelMenu } from "@/components/monitoring/unduh-excel-menu";
+import { fmtTanggalPendek, stempelDb } from "@/components/monitoring/rentang-waktu";
+
+/** Picu unduhan berkas yang dibuat di peramban. */
+function simpanBerkas(blob: Blob, nama: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nama;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 import type { PrismaMarkerData } from "@/components/PrismaMap";
 
 const PrismaMap = dynamic(() => import("@/components/PrismaMap"), { ssr: false });
@@ -235,16 +250,58 @@ function HasilPengukuranContent() {
         namaSite: siteAktif?.nama ?? (logAktif.site?.toUpperCase() || ""),
         tanggal,
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = namaBerkasExcel(tanggal);
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      simpanBerkas(blob, namaBerkasExcel(tanggal));
     } catch (e) {
       console.error("[unduh Excel]", e);
+      setUnduhError("Berkas Excel gagal dibuat. Coba lagi.");
+    } finally {
+      setMengunduh(false);
+    }
+  };
+
+  // Rentang tanggal: site yang sedang disaring, atau site running terpilih
+  // bila saringannya "Semua site".
+  const siteRentang = siteFilter || logAktif?.site || "";
+  const tanggalRunning = useMemo(() => {
+    const m = logAktif ? /^(\d{2})-(\d{2})-(\d{4})/.exec(fmtDate(logAktif.datetime)) : null;
+    return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : new Date();
+  }, [logAktif]);
+
+  const unduhExcelRentang = async (dari: Date, sampai: Date, jamDari: string, jamSampai: string) => {
+    if (!siteRentang) return;
+    setMengunduh(true);
+    setUnduhError("");
+    try {
+      const q = new URLSearchParams({
+        site: siteRentang,
+        dari: stempelDb(dari, jamDari, "awal"),
+        sampai: stempelDb(sampai, jamSampai, "akhir"),
+      });
+      const res = await fetch(`/api/hasil-pengukuran/rentang?${q}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setUnduhError(json?.error ? `Berkas Excel gagal dibuat — ${json.error}` : "Berkas Excel gagal dibuat. Coba lagi.");
+        return;
+      }
+      const sesi = (json.data?.sesi ?? []) as Array<{ waktu: string; rows: PengukuranRow[] }>;
+      const label = `${fmtTanggalPendek(dari)} ${jamDari} s.d. ${fmtTanggalPendek(sampai)} ${jamSampai}`;
+      if (sesi.length === 0) {
+        setUnduhError(`Tidak ada running dengan data prisma pada ${label}.`);
+        return;
+      }
+      // "2026-11-29 12:11:08" → "29-11-2026 12:11", bentuk yang sama dengan berkas per running.
+      const fmtWaktu = (w: string) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(w);
+        return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}:${m[5]}` : w;
+      };
+      const blob = await buatExcelHasilPengukuranRentang({
+        running: sesi.map((s) => ({ waktu: fmtWaktu(s.waktu), rows: s.rows })),
+        namaSite: json.data?.site?.nama ?? siteRentang.toUpperCase(),
+        rentang: label,
+      });
+      simpanBerkas(blob, namaBerkasExcelRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai)));
+    } catch (e) {
+      console.error("[unduh Excel rentang]", e);
       setUnduhError("Berkas Excel gagal dibuat. Coba lagi.");
     } finally {
       setMengunduh(false);
@@ -489,27 +546,15 @@ function HasilPengukuranContent() {
                       {tampilan === "Event" && (
                         <ColumnFilter value={kolom} onChange={setKolom} />
                       )}
-                      <button
-                        type="button"
-                        onClick={unduhExcel}
-                        disabled={baris.length === 0 || mengunduh}
-                        title={
-                          baris.length === 0
-                            ? "Tidak ada data untuk diunduh"
-                            : "Unduh catatan ukur sesi ini sebagai Excel"
-                        }
-                        className={cn(
-                          tombol,
-                          "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)"
-                        )}
-                      >
-                        {mengunduh ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Download className="size-4" />
-                        )}
-                        Unduh Excel
-                      </button>
+                      <UnduhExcelMenu
+                        labelRunning={logAktif ? fmtDate(logAktif.datetime) : null}
+                        bisaRunning={baris.length > 0 && !!logAktif}
+                        bisaRentang={!!siteRentang}
+                        tanggalAwal={tanggalRunning}
+                        mengunduh={mengunduh}
+                        onRunning={() => void unduhExcel()}
+                        onRentang={(d, s, j1, j2) => void unduhExcelRentang(d, s, j1, j2)}
+                      />
                       <button
                         type="button"
                         onClick={() => router.push("/visualisasi-3d")}
