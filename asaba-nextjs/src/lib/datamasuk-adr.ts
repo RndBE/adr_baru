@@ -16,8 +16,8 @@ import { publishMqtt } from "@/lib/mqtt";
 import { getSite, offsetLogger } from "@/lib/sites";
 import { bacaSudut, sudutKosong, perbaikiTembakan, tulisKoordinat } from "@/lib/koreksi-azimut";
 import { jenisKiriman, pilihSudut } from "@/lib/kiriman-adr";
-import { sesiTerakhirLogger, sesiUntukSiklus } from "@/lib/log-kontrol";
-import { awalSiklus, langkahKontrol } from "@/lib/sesi-kontrol";
+import { buatSesiKontrol, sesiTerakhirLogger, sesiUntukSiklus } from "@/lib/log-kontrol";
+import { awalSiklus, langkahKontrol, putaranBaru } from "@/lib/sesi-kontrol";
 import { evaluasiBilaSesiLengkap, evaluasiSiklus } from "@/lib/evaluasi-siklus";
 import { sensorBerisiTeksObjek } from "@/lib/payload-sensor";
 
@@ -183,9 +183,42 @@ export async function prosesDataMasukAdr(
     const siklusMulai =
       sensor16Dilaporkan && awalSiklus(sensorData.sensor16, rtsSebelumnya[0]?.sensor16);
 
-    const sesi = siklusMulai
+    let sesi: { idLog: string; site: string | null } | null = siklusMulai
       ? await sesiUntukSiklus({ idLogger: idAlat, waktuDb: waktu })
       : await sesiTerakhirLogger(idAlat);
+
+    // ── Putaran menyambung ──────────────────────────────────────────────────
+    //
+    // RTS yang jadwalnya tidak lebih panjang dari satu putaran langsung mulai
+    // lagi dari slot awal, dan sensor16 tidak pernah turun. Tanpa langkah ini
+    // seluruh putaran menumpuk di satu sesi yang tidak pernah berakhir, dan
+    // alarm tidak pernah dinilai lagi (29 Nov 2026, sesi 155122). Aturannya di
+    // putaranBaru(). Sesi lama dinilai sekarang — tepi turun sensor16 yang
+    // biasanya menilainya tidak akan datang.
+    if (
+      !siklusMulai &&
+      sesi &&
+      jenis !== "bukan-tembakan" &&
+      sensor16Dilaporkan &&
+      sensorData.sensor16 === "1"
+    ) {
+      const slot = String(sensorData.sensor1 ?? "").trim();
+      const tembakanSesi = await prisma.$queryRaw<Array<{ sensor1: string | null }>>`
+        SELECT sensor1 FROM rts
+        WHERE id_kontrol = ${sesi.idLog} AND sensor1 NOT IN ('0', '')
+        ORDER BY id ASC
+      `;
+      const slotSesi = tembakanSesi.map((r) => String(r.sensor1 ?? ""));
+      if (putaranBaru(slot, slotSesi)) {
+        const lama = sesi;
+        sesi = await buatSesiKontrol({ idLogger: idAlat, site: lama.site, waktuDb: waktu, asal: "logger" });
+        console.log(
+          `[datamasuk/${sumber}] ${idAlat}: putaran baru tanpa sensor16 turun ` +
+            `(${slot} sesudah ${slotSesi[slotSesi.length - 1]}) — sesi ${lama.idLog} ditutup, sesi ${sesi.idLog} dibuka`
+        );
+        after(() => evaluasiSiklus({ site: lama.site, idLog: lama.idLog, waktuDb: waktu }));
+      }
+    }
 
     // Site sesi yang sedang berjalan. Dipakai untuk membatasi update prisma —
     // `id_prisma` cuma nomor slot RTS yang dipakai ulang tiap site, jadi
@@ -456,9 +489,9 @@ export async function prosesDataMasukAdr(
         // Siklus tuntas — seluruh prisma sudah ditembak sekali putar. Biasanya
         // sesi ini SUDAH dinilai saat tembakan terakhirnya masuk (lihat "Sesi
         // lengkap" di atas) dan panggilan ini dilewati evaluasiSiklus() sendiri.
-        // Ia tetap ada untuk sesi yang tidak pernah lengkap — prisma gagal
-        // ditembak — yang hanya bisa dinilai setelah logger menyatakan
-        // putarannya selesai. Tetap satu penilaian per putaran, bukan per
+        // Ia tetap ada untuk sesi yang tidak pernah lengkap — putaran terhenti
+        // sebelum semua prisma ditembak — yang hanya bisa dinilai setelah
+        // logger menyatakan putarannya selesai. Tetap satu penilaian per putaran, bukan per
         // payload: menilai tiap payload akan memberi sepuluh pemeriksaan
         // terpisah untuk satu putaran yang sama.
         //

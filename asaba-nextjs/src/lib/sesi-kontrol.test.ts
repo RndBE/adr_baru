@@ -7,7 +7,7 @@
  * adalah keadaan nyata yang memicu keluhan: sesi 101109 dibuka 21 November 2025
  * dan masih menampung baris pengukuran bertanggal 26 Agustus 2026.
  */
-import { awalSiklus, bolehAdopsiSesi, langkahKontrol, pilihSiteSesi, BATAS_ADOPSI_SESI_MS, BATAS_MULAI_TERTUNDA_MS } from "./sesi-kontrol";
+import { awalSiklus, bolehAdopsiSesi, langkahKontrol, pilihSiteSesi, putaranBaru, BATAS_ADOPSI_SESI_MS, BATAS_MULAI_TERTUNDA_MS } from "./sesi-kontrol";
 
 let gagal = 0;
 function cek(judul: string, dapat: unknown, harus: unknown) {
@@ -83,6 +83,23 @@ cek("payload tanpa sensor16 tidak mengubah apa pun", L({ statusManual: "1", sens
 cek("Mulai tidak pernah dijalankan instrumen > 10 menit = batal", L({ status: "1", statusManual: "1", umurMulaiMs: BATAS_MULAI_TERTUNDA_MS + 1 }), "batal");
 cek("Mulai tertunda 10 menit pas belum batal", L({ status: "1", statusManual: "1", umurMulaiMs: BATAS_MULAI_TERTUNDA_MS }), "tetap");
 cek("umur Mulai tidak diketahui: tidak dibatalkan", L({ status: "1", statusManual: "1", umurMulaiMs: null }), "tetap");
+
+// ── putaranBaru ──────────────────────────────────────────────────────────────
+// Urutan nyata sesi 155122 (29 Nov 2026): putaran berikutnya langsung mulai
+// dari P1 sesudah P10, sensor16 tetap 1.
+const P = (...n: number[]) => n.map((i) => `P${i}`);
+cek("P1 sesudah P10, P1 sudah ditembak = putaran baru", putaranBaru("P1", P(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), true);
+cek("P2 di tengah putaran = bukan", putaranBaru("P2", P(1)), false);
+cek("salinan tembakan yang sama = bukan", putaranBaru("P10", P(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), false);
+cek("sesi kosong = bukan", putaranBaru("P1", []), false);
+cek("putaran terhenti di P5 lalu mulai lagi = putaran baru", putaranBaru("P1", P(1, 2, 3, 4, 5)), true);
+// bsSlot [9,10]: 9,10,1,…,8,9,10 lalu 9,10,1,… putaran berikutnya.
+cek("bsSlot: P1 sesudah backsight pembuka = bukan", putaranBaru("P1", P(9, 10)), false);
+cek("bsSlot: backsight penutup P9 sesudah P8 = bukan", putaranBaru("P9", P(9, 10, 1, 2, 3, 4, 5, 6, 7, 8)), false);
+cek("bsSlot: backsight penutup P10 sesudah P9 = bukan", putaranBaru("P10", P(9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9)), false);
+cek("bsSlot: P9 sesudah P10 penutup = putaran baru", putaranBaru("P9", P(9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), true);
+cek("slot bukan Pn = bukan", putaranBaru("BS1", ["BS1", "P2"]), false);
+cek("huruf kecil dan spasi tetap dikenali", putaranBaru(" p1", ["P1", "P2"]), true);
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

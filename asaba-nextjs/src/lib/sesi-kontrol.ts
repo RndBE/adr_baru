@@ -8,6 +8,7 @@
  * dibuka 21 November 2025 dan masih menampung baris `rts` bertanggal 26 Agustus
  * 2026; sembilan bulan running tidak pernah muncul sebagai sesi).
  */
+import { nomorSlot } from "./step-record";
 
 /**
  * Tepi naik sensor16: bukan-1 → 1.
@@ -28,6 +29,8 @@
  * "berhenti" lalu payload berikutnya sebagai "mulai lagi" — bukan perilaku
  * baru, tapi perlu diketahui kalau suatu saat ada sesi kembar yang tak jelas
  * asalnya.
+ *
+ * Putaran yang menyambung tanpa sensor16 turun dikenali putaranBaru().
  */
 export function awalSiklus(sekarang: unknown, sebelumnya: unknown): boolean {
   return Number(sekarang) === 1 && Number(sebelumnya ?? 0) !== 1;
@@ -167,3 +170,34 @@ export function pilihSiteSesi(
  * sendiri yang mengirim AutoTrackingStart, jadi asalnya memang diketahui.
  */
 export type AsalSesi = "operator" | "logger" | "jadwal";
+
+/**
+ * Tembakan ini membuka PUTARAN BARU walau sensor16 tidak pernah turun.
+ *
+ * Bila interval jadwal RTS tidak lebih panjang dari lama satu putaran, RTS
+ * langsung mulai lagi dari slot awal begitu slot terakhir selesai, dan sensor16
+ * tetap 1. Tanpa tepi naik, awalSiklus() tidak pernah benar: di uji lapangan
+ * 29 Nov 2026 sesi 155122 menampung putaran 15:51, 16:01, 16:11, … sekaligus,
+ * dan karena sesi itu tidak pernah berakhir, alarm tidak dinilai lagi sejak
+ * putaran 15:31.
+ *
+ * Putaran baru = slot yang SUDAH ditembak di sesi ini muncul lagi DAN nomornya
+ * lebih kecil dari slot tembakan sebelumnya. Kedua syarat perlu:
+ *
+ *   - "Lebih kecil" saja salah memecah putaran ber-bsSlot (firmware
+ *     BL1100-v2.9.1): urutannya 9,10,1,…,8,9,10, dan 1 sesudah 10 adalah
+ *     awal prisma depan di putaran yang SAMA. Slot 1 belum pernah ditembak.
+ *   - "Sudah ditembak" saja salah memecah backsight penutup putaran itu: 9
+ *     sesudah 8 sudah pernah ditembak, tapi nomornya naik.
+ *
+ * Salinan tembakan yang sama (slot sama dengan sebelumnya) tidak memecah.
+ * `slotSesi` = slot tembakan di sesi ini menurut urutan masuk; laporan menit
+ * (ID "0") tidak termasuk.
+ */
+export function putaranBaru(slotMasuk: string, slotSesi: ReadonlyArray<string>): boolean {
+  const masuk = nomorSlot(slotMasuk);
+  const sebelumnya = slotSesi.length > 0 ? nomorSlot(slotSesi[slotSesi.length - 1]) : null;
+  if (masuk === null || sebelumnya === null || masuk >= sebelumnya) return false;
+  const kunci = slotMasuk.trim().toUpperCase();
+  return slotSesi.some((s) => s.trim().toUpperCase() === kunci);
+}

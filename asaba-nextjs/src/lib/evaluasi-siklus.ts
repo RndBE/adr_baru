@@ -97,16 +97,6 @@ async function barisSesi(idKontrol: string, ambilTerakhir: boolean) {
 }
 
 /**
- * Baris yang membawa hasil tembakan: koordinatnya tidak nol semua. Syarat yang
- * sama dengan `sah` di pergeseranMm() — N/E/Z nol berarti prisma dibidik tapi
- * tidak ketemu.
- */
-function terukur(b: BarisRts | undefined): boolean {
-  if (!b) return false;
-  return nfloat(b.sensor8) !== 0 || nfloat(b.sensor9) !== 0 || nfloat(b.sensor10) !== 0;
-}
-
-/**
  * Sesi ini sudah dinilai: setiap prisma terdaftar mencatatnya sebagai siklus
  * terakhir. evaluasiSiklus() menulis `siklus_terakhir` untuk SETIAP prisma
  * terdaftar, terbaca maupun tidak, jadi tanda ini tidak butuh kolom baru.
@@ -551,18 +541,26 @@ export async function evaluasiSiklus(opsi: {
 }
 
 /**
- * Nilai sesi begitu SETIAP prisma terdaftar sudah punya bacaan di sesi ini,
- * tanpa menunggu tepi turun sensor16. Dipanggil pada tiap payload tembakan.
+ * Nilai sesi begitu SETIAP prisma terdaftar sudah ditembak di sesi ini —
+ * berhasil maupun gagal — tanpa menunggu tepi turun sensor16. Dipanggil pada
+ * tiap payload tembakan.
  *
  * Tepi turun sensor16 baru datang setelah RTS pulang ke posisi awal dan logger
  * mengirim laporan menit berikutnya. Di uji kantor 23 Nov 2026 (sesi 103124)
  * tembakan terakhir, P2, masuk 10:32:15 dan sensor16 = 0 baru 10:33:00. Selama
  * itu sirene, WhatsApp, dan dasbor diam padahal datanya sudah lengkap.
  *
- * "Punya bacaan" = baris terakhir prisma itu di sesi ini berkoordinat tidak
- * nol, baris yang sama yang akan dinilai evaluasiSiklus(). Sesi yang salah satu
- * prismanya gagal ditembak tidak pernah lengkap di sini dan tetap dinilai pada
- * tepi turun sensor16, seperti sebelumnya.
+ * "Sudah ditembak" = ada baris prisma itu di sesi ini, berkoordinat atau tidak.
+ * Dulu syaratnya berkoordinat tidak nol, dan sesi dengan satu prisma gagal
+ * menunggu tepi turun sensor16. Bila RTS menyambung putaran tanpa sensor16
+ * turun, tepi itu tidak pernah datang: 29 Nov 2026 prisma jauh gagal tiap
+ * putaran karena jarak pandang, dan alarm berhenti dinilai sejak 15:31. RTS
+ * tidak mengulang slot yang gagal di putaran yang sama, jadi menunggu tidak
+ * menambah bacaan apa pun.
+ *
+ * Dengan bsSlot (BL1100-v2.9.1) putarannya 9,10,1,…,8,9,10: sesi sudah
+ * lengkap sebelum backsight penutup, dan yang dinilai bacaan backsight
+ * pembuka. Backsight penutup tetap tersimpan, hanya tidak dinilai lagi.
  *
  * Tidak boleh melempar, dengan alasan yang sama seperti evaluasiSiklus().
  */
@@ -583,7 +581,7 @@ export async function evaluasiBilaSesiLengkap(opsi: {
       prisma.statusPrisma.findMany({ where: { site }, select: { id_prisma: true, siklus_terakhir: true } }),
     ]);
     if (prismaSite.length === 0) return;
-    if (!prismaSite.every((p) => terukur(sekarang.get(p.id_prisma)))) return;
+    if (!prismaSite.every((p) => sekarang.has(p.id_prisma))) return;
     // Laporan menit sesudah tembakan terakhir mengulang tembakan itu; sesinya
     // sudah dinilai dan tidak perlu disentuh lagi.
     if (sudahDinilai(idLog, prismaSite, keadaan)) return;
