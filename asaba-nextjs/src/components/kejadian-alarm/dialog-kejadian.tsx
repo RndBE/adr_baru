@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellOff, BellRing, ClipboardCheck, Eye, EyeOff, Loader2, Siren } from "lucide-react";
+import { BellOff, BellRing, CircleCheck, ClipboardCheck, Eye, EyeOff, Loader2, Siren } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WARNA_STATUS } from "@/components/monitoring/status";
 import {
@@ -356,7 +356,15 @@ export function DialogVerifikasi({
   // Pergeseran yang benar membuat arah bidik tersimpan meleset dari prisma.
   // Dicentang bawaan; untuk kejadian yang sudah pernah diverifikasi Benar
   // (membuka "Ubah"), rekam ulangnya mungkin sudah dilakukan.
-  const [perbaruiArah, setPerbaruiArah] = useState(REKAM_ARAH_AKTIF && k.hasil !== "benar");
+  //
+  // Bila sudah dilakukan (tercatat di acuan_prisma untuk kejadian ini), centang
+  // tidak ditawarkan lagi — yang tampil keterangan "sudah diperbarui". Diminta
+  // 29 Nov 2026: centang yang muncul lagi di "Ubah verifikasi" membuat operator
+  // tidak tahu apakah arah bidiknya sudah diperbarui.
+  const sudahDiperbarui = k.arahDiperbarui ?? [];
+  const [perbaruiArah, setPerbaruiArah] = useState(
+    REKAM_ARAH_AKTIF && k.hasil !== "benar" && sudahDiperbarui.length === 0
+  );
   const [tahap, setTahap] = useState<"isi" | "arah">("isi");
 
   const lengkap =
@@ -475,7 +483,22 @@ export function DialogVerifikasi({
             Verifikasi tidak mengubah perhitungan. Status kembali Normal setelah R0 diganti (saat
             keadaan sudah aman) atau ambangnya diubah.
           </p>
-          {REKAM_ARAH_AKTIF && (
+          {sudahDiperbarui.length > 0 ? (
+            <div className="mt-2 flex items-start gap-2 text-(--ink)">
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-(--st-normal)" aria-hidden="true" />
+              <div>
+                <b className="font-semibold">Arah bidik sudah diperbarui.</b>
+                <ul className="mt-0.5 text-(--ink-2)">
+                  {sudahDiperbarui.map((a, i) => (
+                    <li key={`${a.idPrisma}-${i}`}>
+                      <span className="font-mono">{a.label}</span> · {fmtWaktuPendek(a.waktu)}
+                      {a.oleh ? ` · oleh ${a.oleh}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : REKAM_ARAH_AKTIF && (
           <label className="mt-2 flex cursor-pointer items-start gap-2 text-(--ink)">
             <input
               type="checkbox"

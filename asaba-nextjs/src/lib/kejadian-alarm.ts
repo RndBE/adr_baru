@@ -10,7 +10,9 @@ import { Prisma, type KejadianAlarm } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { waktuDateLokal } from "@/components/monitoring/format";
 import { type StatusLabel, asStatusLabel } from "@/lib/ambang";
+import { labelPrisma } from "@/lib/label-prisma";
 import {
+  type ArahDiperbarui,
   type HasilEws,
   type KejadianRingkas,
   bergeserSesudahKonfirmasi,
@@ -46,7 +48,12 @@ export function sekarangDb(): Date {
   return waktuDateLokal(Date.now());
 }
 
-export function keRingkas(k: KejadianAlarm, namaSite: string, adaEws?: boolean): KejadianRingkas {
+export function keRingkas(
+  k: KejadianAlarm,
+  namaSite: string,
+  adaEws?: boolean,
+  arahDiperbarui?: ArahDiperbarui[]
+): KejadianRingkas {
   return {
     id: k.id,
     site: k.site,
@@ -68,7 +75,46 @@ export function keRingkas(k: KejadianAlarm, namaSite: string, adaEws?: boolean):
     dibungkam: teksWaktuDb(k.dibungkam),
     tingkatDibungkam: asStatusLabel(k.tingkat_dibungkam),
     adaEws,
+    arahDiperbarui,
   };
+}
+
+/**
+ * Pembaruan arah bidik per kejadian, dari acuan_prisma.id_kejadian. Kosong
+ * (dan dicatat) bila tabelnya belum ada — migrasi 025 — supaya daftar
+ * kejadian tetap tampil.
+ */
+async function arahDiperbaruiPer(baris: KejadianAlarm[]): Promise<Map<number, ArahDiperbarui[]>> {
+  const hasil = new Map<number, ArahDiperbarui[]>();
+  const benar = baris.filter((b) => b.hasil === "benar").map((b) => b.id);
+  if (benar.length === 0) return hasil;
+  try {
+    const acuan = await prisma.acuanPrisma.findMany({
+      where: { id_kejadian: { in: benar } },
+      orderBy: { id: "asc" },
+      select: { id_kejadian: true, site: true, id_prisma: true, ditetapkan: true, oleh: true },
+    });
+    if (acuan.length === 0) return hasil;
+    const nama = await prisma.prismaTarget.findMany({
+      where: { site: { in: [...new Set(acuan.map((a) => a.site))] } },
+      select: { site: true, id_prisma: true, nama_prisma: true },
+    });
+    const namaDi = new Map(nama.map((n) => [`${n.site}\u0000${n.id_prisma}`, n.nama_prisma]));
+    for (const a of acuan) {
+      if (a.id_kejadian === null) continue;
+      const daftar = hasil.get(a.id_kejadian) ?? [];
+      daftar.push({
+        idPrisma: a.id_prisma,
+        label: labelPrisma(a.id_prisma, namaDi.get(`${a.site}\u0000${a.id_prisma}`)),
+        waktu: teksWaktuDb(a.ditetapkan) ?? "",
+        oleh: a.oleh,
+      });
+      hasil.set(a.id_kejadian, daftar);
+    }
+  } catch (e) {
+    console.error("[kejadian] arah bidik yang sudah diperbarui tidak terbaca:", e instanceof Error ? e.message : e);
+  }
+  return hasil;
 }
 
 /**
@@ -85,11 +131,12 @@ export async function ringkasKejadian(
     select: { slug: true, nama: true, aktif: true, id_logger_ews: true },
   });
   const peta = new Map(site.map((s) => [s.slug, s]));
+  const arah = await arahDiperbaruiPer(baris);
   return baris
     .filter((b) => !hanyaSiteAktif || peta.get(b.site)?.aktif)
     .map((b) => {
       const s = peta.get(b.site);
-      return keRingkas(b, s?.nama ?? b.site, s ? Boolean(s.id_logger_ews) : undefined);
+      return keRingkas(b, s?.nama ?? b.site, s ? Boolean(s.id_logger_ews) : undefined, arah.get(b.id) ?? []);
     });
 }
 

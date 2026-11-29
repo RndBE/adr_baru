@@ -317,6 +317,23 @@ export interface KejadianRingkas {
    * (tidak diisi) diperlakukan sebagai ada.
    */
   adaEws?: boolean;
+  /**
+   * Arah bidik prisma yang sudah diperbarui untuk kejadian ini (acuan_prisma
+   * dengan id_kejadian = id ini), terlama dulu. Dialog "Ubah verifikasi"
+   * memakainya untuk menampilkan "sudah diperbarui" alih-alih menawarkan
+   * centang pembaruan lagi. Kosong = belum pernah.
+   */
+  arahDiperbarui?: ArahDiperbarui[];
+}
+
+/** Satu pembaruan arah bidik yang tercatat untuk sebuah kejadian. */
+export interface ArahDiperbarui {
+  idPrisma: string;
+  /** "DF8 (P8)" — lihat @/lib/label-prisma. */
+  label: string;
+  /** Kapan acuannya ditetapkan, "YYYY-MM-DD HH:mm:ss". */
+  waktu: string;
+  oleh: string | null;
 }
 
 export type StatusKejadian = "perlu-konfirmasi" | "disenyapkan" | "perlu-verifikasi" | "selesai";
