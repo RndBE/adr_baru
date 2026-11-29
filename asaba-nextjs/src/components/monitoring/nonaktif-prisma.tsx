@@ -104,17 +104,20 @@ export function DialogNonaktif({
   label,
   onClose,
   onSelesai,
+  kodeAkses,
 }: {
   site: string;
   idPrisma: string;
   label: string;
   onClose: () => void;
   onSelesai: () => void;
+  /** Kode akses yang sudah dimasukkan (Mulai konfigurasi di Prism Config): tidak diminta lagi. */
+  kodeAkses?: string;
 }) {
   const [menit, setMenit] = useState(120);
   const [alasan, setAlasan] = useState("");
-  const [kode, setKode] = useState("");
-  const perluKode = usePerluKode();
+  const [kode, setKode] = useState(kodeAkses ?? "");
+  const perluKode = usePerluKode() && !kodeAkses;
   const [proses, setProses] = useState(false);
   const [galat, setGalat] = useState("");
   const lengkap = alasan.trim().length >= 3 && (!perluKode || kode.trim() !== "");
@@ -197,14 +200,17 @@ export function DialogAktifkan({
   n,
   onClose,
   onSelesai,
+  kodeAkses,
 }: {
   label: string;
   n: Nonaktif;
   onClose: () => void;
   onSelesai: () => void;
+  /** Kode akses yang sudah dimasukkan (Mulai konfigurasi di Prism Config): tidak diminta lagi. */
+  kodeAkses?: string;
 }) {
-  const [kode, setKode] = useState("");
-  const perluKode = usePerluKode();
+  const [kode, setKode] = useState(kodeAkses ?? "");
+  const perluKode = usePerluKode() && !kodeAkses;
   const [proses, setProses] = useState(false);
   const [galat, setGalat] = useState("");
 

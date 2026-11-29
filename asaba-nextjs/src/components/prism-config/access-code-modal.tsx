@@ -23,7 +23,8 @@ export function AccessCodeModal({
   onSuccess,
 }: {
   onClose: () => void;
-  onSuccess: () => void;
+  /** Kode yang lolos diteruskan: dialog nonaktif prisma memakainya tanpa meminta ulang. */
+  onSuccess: (kode: string) => void;
 }) {
   const [code, setCode] = useState("");
   const [lihat, setLihat] = useState(false);
@@ -42,7 +43,7 @@ export function AccessCodeModal({
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Kode akses salah");
-      onSuccess();
+      onSuccess(code);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Terjadi kesalahan");
     } finally {

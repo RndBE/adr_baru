@@ -256,18 +256,21 @@ export function SlotTable({
                       {row.registered ? (
                         <>
                           {onNonaktif && (
-                            // Tidak ikut kunci konfigurasi: tidak mengubah apa pun di RTS,
-                            // dan dialognya meminta kode akses sendiri.
+                            // Ikut kunci konfigurasi seperti tombol lain di tabel ini: aktif
+                            // sesudah "Mulai konfigurasi", dan kodenya dipakai dialog.
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onNonaktif(row, nonaktif?.get(row.id_prisma) ?? null);
                               }}
+                              disabled={!terbuka}
                               title={
-                                nonaktif?.get(row.id_prisma)
-                                  ? `Aktifkan lagi ${row.nama_prisma}`
-                                  : `Nonaktifkan ${row.nama_prisma} sementara — tetap ditembak, tidak memicu alarm`
+                                !terbuka
+                                  ? "Buka kunci konfigurasi dulu"
+                                  : nonaktif?.get(row.id_prisma)
+                                    ? `Aktifkan lagi ${row.nama_prisma}`
+                                    : `Nonaktifkan ${row.nama_prisma} sementara — tetap ditembak, tidak memicu alarm`
                               }
                               aria-label={
                                 nonaktif?.get(row.id_prisma)

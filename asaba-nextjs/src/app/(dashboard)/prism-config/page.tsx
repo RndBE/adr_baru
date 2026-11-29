@@ -65,6 +65,9 @@ export default function PrismConfigPage() {
     [dataNonaktif]
   );
   const [dialogNonaktif, setDialogNonaktif] = useState<{ row: PrismaSlot; n: Nonaktif | null } | null>(null);
+  // Kode dari "Mulai konfigurasi", hanya selama kunci terbuka: dialog nonaktif
+  // prisma memakainya tanpa meminta ulang. Dihapus saat kunci ditutup.
+  const [kodeKonfigurasi, setKodeKonfigurasi] = useState("");
 
   const muat = useCallback(async () => {
     if (!site) return;
@@ -266,7 +269,10 @@ export default function PrismConfigPage() {
               onSelect={pilihSlot}
               terbuka={terbuka}
               onBuka={() => setKodeTerbuka(true)}
-              onTutup={() => setTerbuka(false)}
+              onTutup={() => {
+                setTerbuka(false);
+                setKodeKonfigurasi("");
+              }}
               loading={loading}
             />
 
@@ -417,9 +423,10 @@ export default function PrismConfigPage() {
       {kodeTerbuka && (
         <AccessCodeModal
           onClose={() => setKodeTerbuka(false)}
-          onSuccess={() => {
+          onSuccess={(kode) => {
             setKodeTerbuka(false);
             setTerbuka(true);
+            setKodeKonfigurasi(kode);
           }}
         />
       )}
@@ -430,6 +437,7 @@ export default function PrismConfigPage() {
           label={labelPrisma(dialogNonaktif.row.id_prisma, dialogNonaktif.row.nama_prisma)}
           onClose={() => setDialogNonaktif(null)}
           onSelesai={() => void muatUlangNonaktif()}
+          kodeAkses={kodeKonfigurasi || undefined}
         />
       )}
       {dialogNonaktif?.n && (
@@ -438,6 +446,7 @@ export default function PrismConfigPage() {
           n={dialogNonaktif.n}
           onClose={() => setDialogNonaktif(null)}
           onSelesai={() => void muatUlangNonaktif()}
+          kodeAkses={kodeKonfigurasi || undefined}
         />
       )}
     </div>
