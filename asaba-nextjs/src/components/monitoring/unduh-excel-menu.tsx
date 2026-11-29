@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, Loader2 } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IsiRentang, lamaHari } from "./rentang-waktu";
@@ -23,6 +23,7 @@ const tombol =
  */
 export function UnduhExcelMenu({
   labelRunning,
+  keteranganRunning,
   bisaRunning,
   bisaRentang,
   tanggalAwal,
@@ -32,6 +33,8 @@ export function UnduhExcelMenu({
 }: {
   /** Tanggal running terpilih yang sudah diformat, mis. "29-11-2026 12:11". */
   labelRunning: string | null;
+  /** Baris keterangan di bawah tanggal, mis. "Kolam BPP 1-4 · 10 prisma". */
+  keteranganRunning?: string;
   bisaRunning: boolean;
   bisaRentang: boolean;
   /** Tanggal bawaan rentang: tanggal running terpilih. */
@@ -119,14 +122,17 @@ export function UnduhExcelMenu({
           ))}
         </div>
 
-        {mode === "running" ? (
-          <p className="mt-3 max-w-[340px] text-[12.5px] leading-relaxed text-(--ink-2)">
-            Catatan ukur running{" "}
-            <span className="font-mono font-medium tabular-nums text-(--ink)">{labelRunning ?? "—"}</span>, sama
-            dengan tabel di halaman ini.
-          </p>
-        ) : (
-          <div className="mt-3">
+        {/* Kedua isi ditumpuk di sel grid yang sama dan yang tidak aktif hanya
+            disembunyikan (invisible), bukan dilepas. Ukuran panel jadi selalu
+            ukuran isi terbesar — pemilih rentang — sehingga berpindah tab tidak
+            mengubah ukurannya. Tanpa ini panel melompat: kecil di bawah tombol
+            untuk "Running terpilih", lalu membesar dan berbalik ke atas begitu
+            "Rentang tanggal" dipilih. */}
+        <div className="mt-3 grid">
+          <div
+            className={cn("col-start-1 row-start-1", mode !== "rentang" && "invisible")}
+            aria-hidden={mode !== "rentang"}
+          >
             <IsiRentang
               dari={dari}
               sampai={sampai}
@@ -138,14 +144,31 @@ export function UnduhExcelMenu({
               setJamSampai={setJamSampai}
             />
           </div>
-        )}
+          <div
+            className={cn(
+              "col-start-1 row-start-1 flex flex-col items-center justify-center gap-2 rounded-[12px] bg-(--paper) px-6 text-center ring-1 ring-(--line)",
+              mode !== "running" && "invisible"
+            )}
+            aria-hidden={mode !== "running"}
+          >
+            <FileSpreadsheet className="size-7 text-(--navy)" aria-hidden="true" />
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-(--ink-3)">Running terpilih</p>
+            <p className="font-mono text-[22px] font-semibold tabular-nums text-(--ink)">{labelRunning ?? "—"}</p>
+            {keteranganRunning && <p className="text-[12.5px] text-(--ink-2)">{keteranganRunning}</p>}
+            <p className="max-w-[320px] text-[12px] leading-relaxed text-(--ink-3)">
+              Isinya sama dengan tabel catatan ukur di halaman ini.
+            </p>
+          </div>
+        </div>
 
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className={cn("text-[12px]", terlaluLama && mode === "rentang" ? "text-red-700" : "text-(--ink-3)")}>
             {mode === "rentang" ? (
               <>
-                <span className="font-mono tabular-nums">{hari}</span> hari · semua running site ini, satu baris per
-                prisma. Maks. {MAKS_HARI_EXCEL} hari.
+                {/* Pendek sengaja: teks kaki yang lebih lebar dari kalender ikut
+                    melebarkan panel, dan panelnya jadi berubah lebar tiap pindah tab. */}
+                <span className="font-mono tabular-nums">{hari}</span> hari · semua running · maks.{" "}
+                {MAKS_HARI_EXCEL} hari
               </>
             ) : (
               "Satu baris per prisma."

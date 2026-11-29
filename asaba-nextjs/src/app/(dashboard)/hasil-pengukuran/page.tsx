@@ -548,6 +548,7 @@ function HasilPengukuranContent() {
                       )}
                       <UnduhExcelMenu
                         labelRunning={logAktif ? fmtDate(logAktif.datetime) : null}
+                        keteranganRunning={`${namaSiteAktif} · ${baris.length} prisma`}
                         bisaRunning={baris.length > 0 && !!logAktif}
                         bisaRentang={!!siteRentang}
                         tanggalAwal={tanggalRunning}
