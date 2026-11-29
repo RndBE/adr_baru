@@ -84,7 +84,7 @@ function Ringkasan({ k, tingkat }: { k: KejadianRingkas; tingkat: StatusLabel })
         <>
           <span className="text-(--ink-3)">Prisma</span>
           <span className="text-(--ink)">
-            {k.prismaPuncak} · {fmtMm(k.nilaiPuncakMm)}
+            {k.labelPrismaPuncak ?? k.prismaPuncak} · {fmtMm(k.nilaiPuncakMm)}
           </span>
         </>
       )}
@@ -254,9 +254,9 @@ export function ModalAlarm({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-1">
           <ul className="mb-3">
             {(baris.length > 0
-              ? baris.map((p) => ({ id: p.idPrisma, tingkat: p.tingkat as StatusLabel, mm: p.nilaiMm }))
+              ? baris.map((p) => ({ id: p.idPrisma, label: p.label ?? p.idPrisma, tingkat: p.tingkat as StatusLabel, mm: p.nilaiMm }))
               : k.prismaPuncak
-                ? [{ id: k.prismaPuncak, tingkat: k.tingkatPuncak, mm: k.nilaiPuncakMm }]
+                ? [{ id: k.prismaPuncak, label: k.labelPrismaPuncak ?? k.prismaPuncak, tingkat: k.tingkatPuncak, mm: k.nilaiPuncakMm }]
                 : []
             ).map((p) => (
               <li
@@ -264,7 +264,7 @@ export function ModalAlarm({
                 className="flex items-center gap-2.5 border-t border-(--line) py-2 text-[13.5px] first:border-t-0"
               >
                 <LencanaTingkat tingkat={p.tingkat} />
-                <span className="font-semibold text-(--ink)">{p.id}</span>
+                <span className="font-semibold text-(--ink)">{p.label}</span>
                 <span className="ml-auto tabular-nums text-(--ink-2)">
                   {p.mm == null ? "tak terbaca" : fmtMm(p.mm)}
                 </span>

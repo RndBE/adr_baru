@@ -52,7 +52,11 @@ export function keRingkas(
   k: KejadianAlarm,
   namaSite: string,
   adaEws?: boolean,
-  arahDiperbarui?: ArahDiperbarui[]
+  arahDiperbarui?: ArahDiperbarui[],
+  /** Nama prisma berkunci "site\0slot" (Prism Config sekarang). */
+  namaPrisma?: ReadonlyMap<string, string | null>,
+  /** Nama prisma puncak SAAT kejadian dimulai (rts.sensor3); diutamakan. */
+  namaSaatItu?: string | null
 ): KejadianRingkas {
   return {
     id: k.id,
@@ -62,6 +66,9 @@ export function keRingkas(
     tingkatPuncak: asStatusLabel(k.tingkat_puncak) ?? "Normal",
     tingkatTerakhir: asStatusLabel(k.tingkat_terakhir) ?? "Normal",
     prismaPuncak: k.prisma_puncak,
+    labelPrismaPuncak: k.prisma_puncak
+      ? labelPrisma(k.prisma_puncak, namaSaatItu || namaPrisma?.get(`${k.site}\u0000${k.prisma_puncak}`))
+      : null,
     nilaiPuncakMm: k.nilai_puncak_mm,
     pulih: teksWaktuDb(k.pulih),
     dikonfirmasi: teksWaktuDb(k.dikonfirmasi),
@@ -80,11 +87,32 @@ export function keRingkas(
 }
 
 /**
+ * Nama prisma (Prism Config) beberapa site, berkunci "site\0slot". Kosong bila
+ * gagal dibaca — label lalu jatuh ke nomor slot saja.
+ */
+export async function namaPrismaSite(site: readonly string[]): Promise<Map<string, string | null>> {
+  if (site.length === 0) return new Map();
+  try {
+    const baris = await prisma.prismaTarget.findMany({
+      where: { site: { in: [...new Set(site)] } },
+      select: { site: true, id_prisma: true, nama_prisma: true },
+    });
+    return new Map(baris.map((n) => [`${n.site}\u0000${n.id_prisma}`, n.nama_prisma]));
+  } catch (e) {
+    console.error("[kejadian] nama prisma tidak terbaca:", e instanceof Error ? e.message : e);
+    return new Map();
+  }
+}
+
+/**
  * Pembaruan arah bidik per kejadian, dari acuan_prisma.id_kejadian. Kosong
  * (dan dicatat) bila tabelnya belum ada — migrasi 025 — supaya daftar
  * kejadian tetap tampil.
  */
-async function arahDiperbaruiPer(baris: KejadianAlarm[]): Promise<Map<number, ArahDiperbarui[]>> {
+async function arahDiperbaruiPer(
+  baris: KejadianAlarm[],
+  namaDi: ReadonlyMap<string, string | null>
+): Promise<Map<number, ArahDiperbarui[]>> {
   const hasil = new Map<number, ArahDiperbarui[]>();
   const benar = baris.filter((b) => b.hasil === "benar").map((b) => b.id);
   if (benar.length === 0) return hasil;
@@ -95,11 +123,6 @@ async function arahDiperbaruiPer(baris: KejadianAlarm[]): Promise<Map<number, Ar
       select: { id_kejadian: true, site: true, id_prisma: true, ditetapkan: true, oleh: true },
     });
     if (acuan.length === 0) return hasil;
-    const nama = await prisma.prismaTarget.findMany({
-      where: { site: { in: [...new Set(acuan.map((a) => a.site))] } },
-      select: { site: true, id_prisma: true, nama_prisma: true },
-    });
-    const namaDi = new Map(nama.map((n) => [`${n.site}\u0000${n.id_prisma}`, n.nama_prisma]));
     for (const a of acuan) {
       if (a.id_kejadian === null) continue;
       const daftar = hasil.get(a.id_kejadian) ?? [];
@@ -131,13 +154,56 @@ export async function ringkasKejadian(
     select: { slug: true, nama: true, aktif: true, id_logger_ews: true },
   });
   const peta = new Map(site.map((s) => [s.slug, s]));
-  const arah = await arahDiperbaruiPer(baris);
+  const nama = await namaPrismaSite(baris.map((b) => b.site));
+  const [arah, saatItu] = await Promise.all([arahDiperbaruiPer(baris, nama), namaPuncakSaatItu(baris)]);
   return baris
     .filter((b) => !hanyaSiteAktif || peta.get(b.site)?.aktif)
     .map((b) => {
       const s = peta.get(b.site);
-      return keRingkas(b, s?.nama ?? b.site, s ? Boolean(s.id_logger_ews) : undefined, arah.get(b.id) ?? []);
+      return keRingkas(
+        b,
+        s?.nama ?? b.site,
+        s ? Boolean(s.id_logger_ews) : undefined,
+        arah.get(b.id) ?? [],
+        nama,
+        saatItu.get(b.id)
+      );
     });
+}
+
+/**
+ * Nama prisma puncak seperti yang dilaporkan RTS pada sesi awal kejadian
+ * (rts.sensor3), per id kejadian.
+ *
+ * Nama di Prism Config bisa berubah sesudah kejadian: sebelum slot dipindah
+ * 28 Nov 2026, slot P8 kolam_bpp bernama "P4" dan sekarang "DF8". Riwayat harus
+ * menyebut nama saat kejadian itu, bukan nama yang kebetulan berlaku sekarang.
+ */
+async function namaPuncakSaatItu(baris: KejadianAlarm[]): Promise<Map<number, string>> {
+  const hasil = new Map<number, string>();
+  const ada = baris.filter((b) => b.prisma_puncak && b.id_log_mulai);
+  if (ada.length === 0) return hasil;
+  try {
+    const rts = await prisma.$queryRaw<Array<{ id_kontrol: string; sensor1: string; sensor3: string | null }>>`
+      SELECT id_kontrol, sensor1, sensor3 FROM rts
+      WHERE id_kontrol IN (${Prisma.join([...new Set(ada.map((b) => b.id_log_mulai as string))])})
+        AND sensor1 <> '0'
+      ORDER BY id ASC
+    `;
+    const nama = new Map<string, string>();
+    for (const r of rts) {
+      const k = `${r.id_kontrol}\u0000${r.sensor1}`;
+      const n = (r.sensor3 ?? "").trim();
+      if (n && n !== "0" && !nama.has(k)) nama.set(k, n);
+    }
+    for (const b of ada) {
+      const n = nama.get(`${b.id_log_mulai}\u0000${b.prisma_puncak}`);
+      if (n) hasil.set(b.id, n);
+    }
+  } catch (e) {
+    console.error("[kejadian] nama prisma saat kejadian tidak terbaca:", e instanceof Error ? e.message : e);
+  }
+  return hasil;
 }
 
 /** Kejadian aktif site ini (belum pulih), yang terbaru bila entah kenapa lebih dari satu. */
@@ -285,7 +351,15 @@ async function memburukSejak(
     )
   );
   const bergeser = await bergeserLagi(posisiTeks, prismaSiklus, rotasi);
-  return { naik, bergeser };
+  if (naik.length === 0 && bergeser.length === 0) return { naik, bergeser };
+  // Hasilnya hanya dipakai untuk teks catatan kejadian dan log: slot diganti
+  // label "DF5 (P4)" supaya Riwayat Alarm menyebut nama yang tampil di website.
+  const nama = await namaPrismaSite([aktif.site]);
+  const label = (id: string) => labelPrisma(id, nama.get(`${aktif.site}\u0000${id}`));
+  return {
+    naik: naik.map((p) => ({ ...p, idPrisma: label(p.idPrisma) })),
+    bergeser: bergeser.map((p) => ({ ...p, idPrisma: label(p.idPrisma) })),
+  };
 }
 
 /**

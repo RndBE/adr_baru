@@ -295,6 +295,8 @@ export interface KejadianRingkas {
   tingkatPuncak: StatusLabel;
   tingkatTerakhir: StatusLabel;
   prismaPuncak: string | null;
+  /** Prisma puncak sebagai "DF5 (P4)" — nama Prism Config beserta slotnya. */
+  labelPrismaPuncak?: string | null;
   nilaiPuncakMm: number | null;
   pulih: string | null;
   dikonfirmasi: string | null;

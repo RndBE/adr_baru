@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { labelPrisma } from "@/lib/label-prisma";
 import { TINGKAT_ALARM, type PrismaAlarm, type TingkatAlarm } from "@/lib/alarm-ambang";
 import { JENDELA_LENCANA_MS, type KejadianRingkas } from "@/lib/aturan-kejadian";
 import { waktuDateLokal } from "@/components/monitoring/format";
@@ -35,12 +36,15 @@ export async function GET() {
         tingkat: string;
         nilai_mm: number | null;
         waktu: string | null;
+        nama_prisma: string | null;
       }>
     >`
       SELECT s.site, ts.nama, s.id_prisma, s.tingkat, s.nilai_mm,
         (SELECT DATE_FORMAT(MAX(l.datetime), '%Y-%m-%d %H:%i:%s')
            FROM log_kontrol l
-          WHERE l.id_log = s.siklus_terakhir AND l.site = s.site) AS waktu
+          WHERE l.id_log = s.siklus_terakhir AND l.site = s.site) AS waktu,
+        (SELECT p.nama_prisma FROM t_prisma p
+          WHERE p.site = s.site AND p.id_prisma = s.id_prisma LIMIT 1) AS nama_prisma
       FROM status_prisma s
       JOIN t_site ts ON ts.slug = s.site AND ts.aktif = 1
       WHERE s.tingkat IN ('Waspada', 'Siaga', 'Awas')
@@ -56,6 +60,7 @@ export async function GET() {
         site: r.site,
         namaSite: r.nama,
         idPrisma: r.id_prisma,
+        label: labelPrisma(r.id_prisma, r.nama_prisma),
         tingkat: r.tingkat as TingkatAlarm,
         nilaiMm: r.nilai_mm == null ? null : Number(r.nilai_mm),
         waktu: r.waktu,

@@ -595,7 +595,7 @@ export function LencanaMenuAlarm() {
             : k.dikonfirmasi
               ? "menunggu verifikasi"
               : "belum dikonfirmasi";
-      return `${k.namaSite}: ${tingkatLencana(k)}${k.prismaPuncak ? ` (${k.prismaPuncak})` : ""}, ${keadaan}`;
+      return `${k.namaSite}: ${tingkatLencana(k)}${k.prismaPuncak ? ` (${k.labelPrismaPuncak ?? k.prismaPuncak})` : ""}, ${keadaan}`;
     })
     .join("; ");
   const judul = `${hitung.length} alarm — ${rincian}`;
@@ -714,7 +714,7 @@ export function BannerAlarm() {
                     {g.prisma.slice(0, 4).map((p) => (
                       <span key={p.idPrisma} className="inline-flex items-center gap-1 whitespace-nowrap text-[#14173a]">
                         <Lencana tingkat={p.tingkat} className={cn(baru.includes(p) && berbunyi && "animate-pulse")} />
-                        <span className="font-medium">{p.idPrisma}</span>
+                        <span className="font-medium">{p.label ?? p.idPrisma}</span>
                         <span className="tabular-nums text-[#4f5374]">{fmtMm(p.nilaiMm)}</span>
                       </span>
                     ))}

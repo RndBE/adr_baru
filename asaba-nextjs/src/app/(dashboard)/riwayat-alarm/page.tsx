@@ -202,7 +202,7 @@ function IsiRiwayat() {
                     <LencanaTingkat tingkat={k.tingkatPuncak} />
                     {k.prismaPuncak && (
                       <span className="mt-1 block text-xs text-(--ink-3)">
-                        {k.prismaPuncak} {fmtMm(k.nilaiPuncakMm)}
+                        {k.labelPrismaPuncak ?? k.prismaPuncak} {fmtMm(k.nilaiPuncakMm)}
                       </span>
                     )}
                   </td>

@@ -21,6 +21,8 @@ export interface PrismaAlarm {
   site: string;
   namaSite: string;
   idPrisma: string;
+  /** "DF5 (P4)" — nama Prism Config beserta slotnya. Kosong = slot saja. */
+  label?: string;
   tingkat: TingkatAlarm;
   nilaiMm: number | null;
   /** Waktu siklus terakhir yang menilai prisma ini, "YYYY-MM-DD HH:mm:ss" jam dinding. */
