@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, CirclePause, CirclePlay } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fmtWaktuPendek } from "@/lib/aturan-kejadian";
+import { akhirNonaktif, type Nonaktif } from "@/lib/aturan-prisma-nonaktif";
 import { labelModeCari, uraiModeCari } from "@/lib/protokol-rts";
 import { tampil, type PrismaSlot } from "./types";
 
@@ -33,6 +35,8 @@ export function SlotTable({
   onModeCari,
   onHapus,
   adaPencarian,
+  nonaktif,
+  onNonaktif,
 }: {
   rows: PrismaSlot[];
   loading: boolean;
@@ -46,6 +50,10 @@ export function SlotTable({
   onModeCari: (row: PrismaSlot) => void;
   onHapus: (row: PrismaSlot) => void;
   adaPencarian: boolean;
+  /** Prisma yang sedang dinonaktifkan sementara, per id_prisma (aturan-prisma-nonaktif.ts). */
+  nonaktif?: ReadonlyMap<string, Nonaktif>;
+  /** Buka dialog nonaktifkan (n null) atau aktifkan lagi (n terisi). */
+  onNonaktif?: (row: PrismaSlot, n: Nonaktif | null) => void;
 }) {
   const wadahRef = useRef<HTMLDivElement>(null);
 
@@ -178,8 +186,19 @@ export function SlotTable({
                   </td>
                   <td className="border-b border-(--line) px-3 py-2.5 whitespace-nowrap">
                     {row.registered ? (
-                      <span className="text-[13px] font-semibold text-(--ink)">
-                        {row.nama_prisma.replace(/_/g, " ")}
+                      <span className="inline-flex items-center gap-2">
+                        <span className="text-[13px] font-semibold text-(--ink)">
+                          {row.nama_prisma.replace(/_/g, " ")}
+                        </span>
+                        {nonaktif?.get(row.id_prisma) && (
+                          <span
+                            title={`${nonaktif.get(row.id_prisma)!.alasan} — oleh ${nonaktif.get(row.id_prisma)!.oleh ?? "—"}`}
+                            className="inline-flex items-center gap-1 rounded-[6px] bg-(--paper) px-1.5 py-0.5 text-[11px] font-semibold text-(--ink-2) ring-1 ring-(--line)"
+                          >
+                            <CirclePause className="size-3" aria-hidden="true" />
+                            Nonaktif s.d. {fmtWaktuPendek(akhirNonaktif(nonaktif.get(row.id_prisma)!))}
+                          </span>
+                        )}
                       </span>
                     ) : (
                       <span className="text-[12.5px] text-(--ink-3)">Slot kosong</span>
@@ -236,6 +255,36 @@ export function SlotTable({
                     <div className="flex items-center justify-end gap-1.5">
                       {row.registered ? (
                         <>
+                          {onNonaktif && (
+                            // Tidak ikut kunci konfigurasi: tidak mengubah apa pun di RTS,
+                            // dan dialognya meminta kode akses sendiri.
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onNonaktif(row, nonaktif?.get(row.id_prisma) ?? null);
+                              }}
+                              title={
+                                nonaktif?.get(row.id_prisma)
+                                  ? `Aktifkan lagi ${row.nama_prisma}`
+                                  : `Nonaktifkan ${row.nama_prisma} sementara — tetap ditembak, tidak memicu alarm`
+                              }
+                              aria-label={
+                                nonaktif?.get(row.id_prisma)
+                                  ? `Aktifkan lagi slot ${row.slot}`
+                                  : `Nonaktifkan sementara slot ${row.slot}`
+                              }
+                              // Ikon saja, seperti tombol hapus: kolom aksi tidak
+                              // boleh melebar sampai tabelnya harus digulir ke samping.
+                              className={cn(AKSI, "bg-white px-2 text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
+                            >
+                              {nonaktif?.get(row.id_prisma) ? (
+                                <CirclePlay className="size-3.5" />
+                              ) : (
+                                <CirclePause className="size-3.5" />
+                              )}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {

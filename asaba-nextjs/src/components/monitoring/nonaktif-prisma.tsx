@@ -98,7 +98,7 @@ export function NonaktifPrisma({ site, idPrisma, label }: { site: string; idPris
   );
 }
 
-function DialogNonaktif({
+export function DialogNonaktif({
   site,
   idPrisma,
   label,
@@ -192,7 +192,7 @@ function DialogNonaktif({
   );
 }
 
-function DialogAktifkan({
+export function DialogAktifkan({
   label,
   n,
   onClose,

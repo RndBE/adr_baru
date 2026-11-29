@@ -17,6 +17,10 @@ import { AccessCodeModal } from "@/components/prism-config/access-code-modal";
 import { ArahkanModal } from "@/components/prism-config/arahkan-modal";
 import { OrientasiBsPanel } from "@/components/prism-config/orientasi-bs-panel";
 import type { PrismaSlot, PrismConfigResponse } from "@/components/prism-config/types";
+import useSWR from "swr";
+import { DialogAktifkan, DialogNonaktif } from "@/components/monitoring/nonaktif-prisma";
+import { labelPrisma } from "@/lib/label-prisma";
+import type { Nonaktif } from "@/lib/aturan-prisma-nonaktif";
 
 export default function PrismConfigPage() {
   const { isConnected, lastUpdate } = useRtsConnectionStatus();
@@ -48,6 +52,19 @@ export default function PrismConfigPage() {
   // perubahan konfigurasi slot; mengarahkan teleskop adalah tindakan operasi,
   // bukan perubahan data, dan sebelum dipindah ke sini pun tidak berkunci.
   const [arahkanTerbuka, setArahkanTerbuka] = useState(false);
+
+  // Prisma yang sedang dinonaktifkan sementara di site ini (aturan-prisma-nonaktif.ts).
+  // Sama dengan tombol di halaman detail prisma; di sini untuk operator.
+  const { data: dataNonaktif, mutate: muatUlangNonaktif } = useSWR<{ data?: { aktif?: Nonaktif[] } }>(
+    site ? `/api/prisma-nonaktif?site=${encodeURIComponent(site)}` : null,
+    (url: string) => fetch(url, { cache: "no-store" }).then((r) => r.json()),
+    { refreshInterval: 60_000 }
+  );
+  const nonaktif = useMemo(
+    () => new Map((dataNonaktif?.data?.aktif ?? []).map((n) => [n.idPrisma, n])),
+    [dataNonaktif]
+  );
+  const [dialogNonaktif, setDialogNonaktif] = useState<{ row: PrismaSlot; n: Nonaktif | null } | null>(null);
 
   const muat = useCallback(async () => {
     if (!site) return;
@@ -329,6 +346,8 @@ export default function PrismConfigPage() {
                   onModeCari={(row) => setModeCariSlot(row)}
                   onHapus={(row) => setHapusSlot(row)}
                   adaPencarian={cari.trim() !== "" || hanyaTerisi}
+                  nonaktif={nonaktif}
+                  onNonaktif={(row, n) => setDialogNonaktif({ row, n })}
                 />
               </div>
             </Panel>
@@ -402,6 +421,23 @@ export default function PrismConfigPage() {
             setKodeTerbuka(false);
             setTerbuka(true);
           }}
+        />
+      )}
+      {dialogNonaktif && !dialogNonaktif.n && (
+        <DialogNonaktif
+          site={site}
+          idPrisma={dialogNonaktif.row.id_prisma}
+          label={labelPrisma(dialogNonaktif.row.id_prisma, dialogNonaktif.row.nama_prisma)}
+          onClose={() => setDialogNonaktif(null)}
+          onSelesai={() => void muatUlangNonaktif()}
+        />
+      )}
+      {dialogNonaktif?.n && (
+        <DialogAktifkan
+          label={labelPrisma(dialogNonaktif.row.id_prisma, dialogNonaktif.row.nama_prisma)}
+          n={dialogNonaktif.n}
+          onClose={() => setDialogNonaktif(null)}
+          onSelesai={() => void muatUlangNonaktif()}
         />
       )}
     </div>
