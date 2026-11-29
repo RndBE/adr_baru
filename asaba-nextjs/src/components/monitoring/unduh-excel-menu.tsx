@@ -102,7 +102,7 @@ export function UnduhExcelMenu({
         <div
           role="tablist"
           aria-label="Data yang diunduh"
-          className="inline-flex gap-1 rounded-[10px] bg-(--paper) p-1 ring-1 ring-(--line)"
+          className="grid grid-cols-2 gap-1 rounded-[10px] bg-(--paper) p-1 ring-1 ring-(--line)"
         >
           {PILIHAN.map(({ id, label, boleh }) => (
             <button
@@ -113,7 +113,7 @@ export function UnduhExcelMenu({
               disabled={!boleh}
               onClick={() => setMode(id)}
               className={cn(
-                "inline-flex h-8 cursor-pointer items-center rounded-[7px] px-3 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40 disabled:cursor-not-allowed disabled:opacity-40",
+                "inline-flex h-8 cursor-pointer items-center justify-center rounded-[7px] px-3 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40 disabled:cursor-not-allowed disabled:opacity-40",
                 mode === id ? "bg-white text-(--ink) shadow-sm" : "text-(--ink-3) hover:text-(--ink-2)"
               )}
             >
