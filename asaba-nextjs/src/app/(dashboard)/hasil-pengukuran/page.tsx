@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
-import { useDeformasi, useLogKontrol, useRtsConnectionStatus } from "@/hooks/use-api";
+import { useAcuanR0, useDeformasi, useLogKontrol, useRtsConnectionStatus } from "@/hooks/use-api";
 import { useSites } from "@/hooks/use-sites";
 import { Chip, Eyebrow, Panel, PanelHeader } from "@/components/monitoring/panel";
 import { SessionConsole } from "@/components/monitoring/session-console";
@@ -184,12 +184,10 @@ function HasilPengukuranContent() {
     [ringkas]
   );
 
-  // Sesi acuan untuk site yang sedang dilihat. Dicari di antara sesi yang sudah
-  // dimuat — kalau tidak ada, jangan simpulkan bahwa R0-nya belum ditetapkan.
-  const r0Log = useMemo(() => {
-    const slug = logAktif?.site ?? null;
-    return daftar.find((l) => Number(l.r0) === 1 && l.site === slug) ?? null;
-  }, [daftar, logAktif]);
+  // Sesi acuan untuk site yang sedang dilihat, langsung dari server — bukan
+  // dicari di daftar sesi yang dimuat: daftar itu hanya 100 running terbaru,
+  // dan R0 cepat tergeser keluar sehingga tampil "belum ditetapkan".
+  const { r0Log, mutate: muatUlangR0 } = useAcuanR0(logAktif?.site ?? (siteFilter || null));
 
   // Kandidat acuan: sesi milik site yang sedang dilihat saja. Menawarkan sesi
   // site lain akan memindahkan acuan site yang tidak sedang dibuka.
@@ -690,6 +688,7 @@ function HasilPengukuranContent() {
           // Keduanya: daftar sesi membawa tanda R0-nya, dan /api/deformasi
           // menghitung ulang setiap pergeseran terhadap acuan yang baru.
           void muatUlangSesi();
+          void muatUlangR0();
           void muatUlangDeformasi();
         }}
       />

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
-import { useDeformasi, useLogKontrol, useRtsConnectionStatus } from "@/hooks/use-api";
+import { useAcuanR0, useDeformasi, useRtsConnectionStatus } from "@/hooks/use-api";
 import { useSites } from "@/hooks/use-sites";
 import { Chip, Eyebrow, Panel, PanelHeader, StatusDot } from "@/components/monitoring/panel";
 import { PrismScope } from "@/components/monitoring/prism-scope";
@@ -44,7 +44,7 @@ import {
   parseDms,
   parseNum,
 } from "@/components/monitoring/format";
-import type { LogKontrolRow, PengukuranRow } from "@/components/monitoring/derive";
+import type { PengukuranRow } from "@/components/monitoring/derive";
 import { ambangDenganToleransi } from "@/lib/akurasi-rts";
 import {
   batasSkala,
@@ -195,14 +195,11 @@ function DetailPrismaContent() {
   );
   const peringatan: string[] = deformasi?.peringatan ?? [];
 
-  // Daftar sesi site ini — hanya untuk menemukan tanggal acuan R0.
-  const { logs, isLoading: logsLoading } = useLogKontrol(siteSlug ?? undefined, 200, {
-    withPrisma: false,
-  });
-  const r0Log = useMemo(
-    () => (logs as LogKontrolRow[]).find((l) => Number(l.r0) === 1 && l.site === siteSlug) ?? null,
-    [logs, siteSlug]
-  );
+  // Sesi acuan R0 site ini, langsung dari server. Dulu dicari di 200 sesi
+  // terbaru — yang sebenarnya dibatasi API jadi 100, ±17 jam running — sehingga
+  // R0 yang lebih tua tampil "belum ditetapkan" dan rentang grafik bawaannya
+  // tidak lagi berpijak pada R0.
+  const { r0Log, isLoading: logsLoading } = useAcuanR0(siteSlug);
 
   // ── Turunan sesi ini ──
   const t = row?.temp_tembak;

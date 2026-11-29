@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Box, Loader2, Map as MapIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
-import { useDeformasi, useLogKontrol, useLoggerDetail, useLoggers } from "@/hooks/use-api";
+import { useAcuanR0, useDeformasi, useLogKontrol, useLoggerDetail, useLoggers } from "@/hooks/use-api";
 import { POS_RTS_TANPA_NAMA, useSites, type SiteRow } from "@/hooks/use-sites";
 import {
   Chip,
@@ -194,7 +194,9 @@ function RtsDashboard({
     return m;
   }, [prisma]);
 
-  const r0Log = typedLogs.find((l) => Number(l.r0) === 1) ?? null;
+  // Langsung dari server: daftar 30 sesi di atas hanya mencakup ±5 jam, dan R0
+  // biasanya jauh lebih tua dari itu.
+  const { r0Log } = useAcuanR0(site);
   const sesiKosong = !logsLoading && typedLogs.length === 0;
 
   const bukaHasil = (view: "Tabel" | "Peta", log: string | null = activeLog) =>

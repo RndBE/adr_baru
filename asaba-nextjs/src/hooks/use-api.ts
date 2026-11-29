@@ -50,6 +50,29 @@ export function useLoggerDetail(id: string | null) {
  * Fetch log_kontrol entries (tanggal running).
  * GET /api/log-kontrol?site=xxx&limit=xxx
  */
+/**
+ * Sesi acuan R0 site ini (log_kontrol.r0 = 1), langsung dari server.
+ *
+ * Jangan mencarinya di hasil useLogKontrol: daftar itu hanya memuat sesi
+ * terbaru (paling banyak 100), dan dengan running tiap 10 menit sesi R0 sudah
+ * tergeser keluar dalam belasan jam — halaman lalu menulis "Acuan R0 belum
+ * ditetapkan" padahal R0 ada dan dipakai perhitungan.
+ */
+export function useAcuanR0(site?: string | null) {
+  const { data, error, isLoading, mutate } = useSWR(
+    site ? `/api/log-kontrol?${new URLSearchParams({ site, limit: "1", with_prisma: "false", r0: "1" })}` : null,
+    fetcher,
+    { revalidateOnFocus: false, dedupingInterval: 15000 }
+  );
+  const baris = (data?.data ?? []) as Array<{ id_log: string; datetime?: string | Date | null; site?: string | null; r0?: number | string | null }>;
+  return {
+    r0Log: baris[0] ?? null,
+    isLoading: !!site && isLoading,
+    isError: !!error || data?.success === false,
+    mutate,
+  };
+}
+
 export function useLogKontrol(
   site?: string,
   limit = 50,

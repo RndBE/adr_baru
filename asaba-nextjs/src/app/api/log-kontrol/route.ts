@@ -11,6 +11,9 @@ import { prisma } from "@/lib/prisma";
  * - limit: jumlah log (default 10, max 100)
  * - site: filter berdasarkan site (optional)
  * - with_prisma: "true"  sertakan data prisma per log (default true)
+ * - r0: "1" hanya sesi yang ditandai acuan R0 (butuh site). Halaman yang
+ *   menampilkan tanggal R0 dulu mencarinya di daftar sesi terbaru, dan sesi
+ *   R0 cepat tergeser keluar daftar itu saat running berjalan tiap 10 menit.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -18,10 +21,21 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(parseInt(searchParams.get("limit") || "10"), 100);
     const site = searchParams.get("site");
     const withPrisma = searchParams.get("with_prisma") !== "false";
+    const hanyaR0 = searchParams.get("r0") === "1";
 
     // Query log_kontrol
     let logs: Array<Record<string, unknown>> = [];
-    if (site) {
+    if (hanyaR0) {
+      logs = site
+        ? await prisma.$queryRaw<Array<Record<string, unknown>>>`
+            SELECT id_log, id_logger, datetime, site, r0, prisma, dipicu
+            FROM log_kontrol
+            WHERE site = ${site} AND r0 = 1
+            ORDER BY datetime DESC
+            LIMIT ${limit}
+          `
+        : [];
+    } else if (site) {
       logs = await prisma.$queryRaw<Array<Record<string, unknown>>>`
         SELECT id_log, id_logger, datetime, site, r0, prisma, dipicu
         FROM log_kontrol
