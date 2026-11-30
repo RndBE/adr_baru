@@ -206,6 +206,14 @@ export function EventTable({
                 (t.tertembak ?? sah(t.E1, t.N1, t.Z1)) && (t.acuan_sah ?? sah(t.E0, t.N0, t.Z0));
               // "—" berarti tidak diketahui, dan itu memang yang terjadi.
               const fsel = (v: unknown) => (tertembak ? fval(v) : "—");
+
+              // Tanpa kiriman sama sekali tidak ada pembacaan mentah untuk
+              // ditulis: 0.0000 di kolom hasil terbaca seolah alat mengirim
+              // nol, padahal tidak ada paket yang datang. Tembakan gagal yang
+              // MEMANG mengirim 000,00,00 tetap ditampilkan apa adanya.
+              const adaKiriman = t.ada_kiriman ?? true;
+              const fmentah = (v: unknown) => (adaKiriman ? fval(v) : "—");
+              const fmentahTeks = (v: unknown) => (adaKiriman ? fteks(v) : "—");
               const nama = row.nama_prisma || "";
               const arah = parseArah(t.arah_pergeseran);
               return (
@@ -248,16 +256,16 @@ export function EventTable({
                   {subHasil.map((c, i) => (
                     <td key={`dh-${c}`} className={cn(TD, "text-(--ink)", i === 0 && BATAS)}>
                       {c === "X"
-                        ? fval(t.E1)
+                        ? fmentah(t.E1)
                         : c === "Y"
-                          ? fval(t.N1)
+                          ? fmentah(t.N1)
                           : c === "Z"
-                            ? fval(t.Z1)
+                            ? fmentah(t.Z1)
                             : c === "HA"
-                              ? fteks(t.HA1)
+                              ? fmentahTeks(t.HA1)
                               : c === "VA"
-                                ? fteks(t.VA1)
-                                : fteks(t.SD1)}
+                                ? fmentahTeks(t.VA1)
+                                : fmentahTeks(t.SD1)}
                     </td>
                   ))}
 
@@ -272,9 +280,16 @@ export function EventTable({
                     <td className={cn(TD, "font-semibold text-(--ink)")}>
                       {tertembak ? (
                         fval(t.linear)
-                      ) : (
+                      ) : adaKiriman ? (
                         <span className="text-(--ink-3)" title="Prisma dibidik tapi tidak ketemu pada sesi ini">
                           gagal ditembak
+                        </span>
+                      ) : (
+                        <span
+                          className="text-(--ink-3)"
+                          title="Alat tidak mengirim baris apa pun untuk prisma ini pada sesi ini"
+                        >
+                          tidak terbaca
                         </span>
                       )}
                     </td>

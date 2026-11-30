@@ -109,7 +109,10 @@ function labelDi(r: RingkasanSiklus, idPrisma: string): string {
  * cara tahu apakah itu sepuluh kejadian atau satu kejadian yang dilaporkan
  * sepuluh kali.
  */
-export function susunTeks(r: RingkasanSiklus): string {
+export function susunTeks(
+  r: RingkasanSiklus,
+  opsi: { acuan?: boolean } = {}
+): string {
   const baris: string[] = [`${r.namaSite} — siklus ${r.waktu}`];
   const label = (id: string) => labelDi(r, id);
   // Kolom label selebar label terpanjang supaya tingkat dan angka tetap sejajar.
@@ -163,8 +166,16 @@ export function susunTeks(r: RingkasanSiklus): string {
     baris.push(`Prisma ${label(k.idPrisma)} terbaca lagi sesudah ${k.siklus} siklus gagal ditembak.`);
   }
 
-  // Bukan hiasan: penerima perlu tahu angka itu diukur terhadap apa, terutama
-  // kalau acuannya pernah diganti.
+  // Baris kaki acuan: apa yang angka di atas diukur terhadapnya. Bukan hiasan
+  // — terutama kalau acuannya pernah diganti, karena angka yang sama berarti
+  // hal yang berbeda terhadap acuan yang berbeda.
+  //
+  // `acuan: false` mematikannya untuk WhatsApp saja, atas permintaan pengguna
+  // 30 November 2026. Email dan Telegram tetap memuatnya, jadi keterangannya
+  // tidak hilang dari arsip — cuma tidak lagi ikut ke layar ponsel. Lihat
+  // susunTeksWa().
+  if (opsi.acuan === false) return baris.join("\n").trim();
+
   if (r.acuanR0) {
     baris.push("");
     baris.push(`Acuan R0: sesi ${r.acuanR0}${r.waktuAcuanR0 ? ` · ${r.waktuAcuanR0}` : ""}`);
@@ -767,7 +778,9 @@ export function susunTeksWa(r: RingkasanSiklus): string {
         : (r.kembali?.length ?? 0) > 0
           ? "Prisma terbaca lagi"
           : null);
-  const isi = susunTeks(r);
+  // Tanpa baris kaki acuan — lihat susunTeks(). Satu-satunya tempat isi
+  // WhatsApp sengaja berbeda dari kanal lain.
+  const isi = susunTeks(r, { acuan: false });
   const [pertama, ...sisa] = isi.split("\n");
   return [`*${tanda ? `[${tanda}] ` : ""}${pertama}*`, ...sisa].join("\n");
 }

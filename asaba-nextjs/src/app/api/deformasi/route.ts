@@ -153,9 +153,35 @@ export async function GET(request: NextRequest) {
           ORDER BY waktu ASC LIMIT 1
         `;
 
-        if (!cekTembak?.[0] || !firstData?.[0]) continue;
+        // Tanpa acuan tidak ada yang bisa dibandingkan: prisma ini belum pernah
+        // terukur sama sekali, jadi tetap dilewati.
+        if (!firstData?.[0]) continue;
 
-        const current = cekTembak[0];
+        // Prisma yang TIDAK mengirim satu baris pun di sesi ini dulu ikut
+        // dibuang di sini. Akibatnya layar bercerita lain dari pesan WhatsApp:
+        // siklus 30 Nov 2026 15:42 kolam_bpp menampilkan 6 prisma di tabel,
+        // sementara pesannya menyebut sepuluh - sembilan di antaranya "tidak
+        // terbaca". Prisma yang lenyap dari daftar terbaca sebagai "datanya
+        // hilang", padahal justru itu yang paling perlu dilihat: prismanya
+        // dibidik dan tidak ketemu, atau alat tidak sempat menembaknya.
+        //
+        // Barisnya dibuat dengan koordinat nol - bentuk yang sama persis dengan
+        // tembakan gagal yang memang mengirim 000,00,00. Jadi valid1, peta,
+        // ekspor Excel dan visualisasi 3D tidak menemui keadaan baru: ketiganya
+        // sudah menyaring triplet nol sejak awal. `ada_kiriman` di bawah yang
+        // memisahkan "mengirim nol" dari "tidak mengirim apa-apa".
+        const adaKiriman = Boolean(cekTembak?.[0]);
+        const current: Record<string, unknown> = cekTembak?.[0] ?? {
+          sensor1: idPrisma,
+          sensor3: (p.nama_prisma as string) ?? "",
+          sensor5: "",
+          sensor6: "",
+          sensor7: "",
+          sensor8: "0",
+          sensor9: "0",
+          sensor10: "0",
+          waktu: null,
+        };
         const baseline = firstData[0];
 
         // Backsight: HA-nya dikumpulkan untuk cek orientasi alat (di bawah).
@@ -298,6 +324,11 @@ export async function GET(request: NextRequest) {
             // supaya seluruh panel ikut, bukan ditambal satu per satu.
             tertembak: valid1,
             acuan_sah: valid0,
+            // false = alat tidak mengirim baris apa pun untuk prisma ini di
+            // sesi ini, jadi tidak ada "pembacaan mentah" yang bisa ditampilkan.
+            // Beda dari tembakan gagal, yang MENGIRIM 000,00,00 - angka itu isi
+            // kirimannya dan tetap ditampilkan apa adanya.
+            ada_kiriman: adaKiriman,
             // Raw UTM coords for map (before rotation)
             raw_E0: rawE0, raw_N0: rawN0,
             raw_E1: rawE1, raw_N1: rawN1,
