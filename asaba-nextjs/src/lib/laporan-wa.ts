@@ -275,6 +275,8 @@ export function teksRingkasanGeotek(o: {
   prisma: readonly BarisGeotek[];
   kejadian: readonly KejadianRingkas[];
   acuanR0: string | null;
+  /** Baris "R0 sendiri: …" (aturan-r0-prisma.ts teksR0Prisma), null bila tidak ada. */
+  r0Prisma?: string | null;
 }): string {
   const jamRentang = Math.round((ms(o.akhir) - ms(o.mulai)) / 3600_000);
   const baris: string[] = [
@@ -310,6 +312,7 @@ export function teksRingkasanGeotek(o: {
       : `Kejadian: ${o.kejadian.map((k) => teksKejadian(k, o.akhir)).join("; ")}`
   );
   if (o.acuanR0) baris.push(`Acuan R0: ${o.acuanR0}`);
+  if (o.r0Prisma) baris.push(o.r0Prisma);
   return baris.join("\n");
 }
 

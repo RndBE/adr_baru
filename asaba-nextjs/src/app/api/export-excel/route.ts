@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSite } from "@/lib/sites";
+import { bacaR0Prisma, petaR0Prisma } from "@/lib/r0-prisma";
 import ExcelJS from "exceljs";
 import { fmtDate } from "@/components/monitoring/format";
 
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
       SELECT id_log FROM log_kontrol WHERE site = ${site} AND r0 = '1' LIMIT 1
     `;
     const logFirst = r0Rows?.[0]?.id_log || id_log;
+    const r0Prisma = petaR0Prisma(await bacaR0Prisma(siteConfig.slug));
 
     // Prisma milik site ini saja. Sebelumnya query ini tanpa filter sama sekali,
     // sehingga file ekspor satu site ikut memuat baris prisma site lain.
@@ -93,8 +95,11 @@ export async function POST(request: NextRequest) {
       const current = await prisma.$queryRaw<Array<Record<string, unknown>>>`
         SELECT * FROM rts WHERE id_kontrol = ${id_log} AND sensor1 = ${id_prisma} LIMIT 1
       `;
-      // First measurement
-      const first = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      // First measurement: R0 prisma itu sendiri bila ada (aturan-r0-prisma.ts), selain itu R0 site.
+      const r0Sendiri = r0Prisma.get(id_prisma);
+      const first = r0Sendiri
+        ? await prisma.$queryRaw<Array<Record<string, unknown>>>`SELECT * FROM rts WHERE id = ${r0Sendiri.idRts} LIMIT 1`
+        : await prisma.$queryRaw<Array<Record<string, unknown>>>`
         SELECT * FROM rts WHERE id_kontrol = ${logFirst} AND sensor1 = ${id_prisma} ORDER BY waktu ASC LIMIT 1
       `;
 

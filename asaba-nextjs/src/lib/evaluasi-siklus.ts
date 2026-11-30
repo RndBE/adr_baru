@@ -34,6 +34,7 @@ import { parseWaktuToIso, waktuDateLokal, waktuMsLokal } from "@/components/moni
 import { nfloat } from "@/lib/coordinates";
 import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
 import { acuanBerlaku, type AcuanBerlaku } from "@/lib/acuan-prisma";
+import { bacaR0Prisma } from "@/lib/r0-prisma";
 import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
 import { getSite } from "@/lib/sites";
 import { type AmbangSite, type StatusLabel, indeksStatus, statusPergeseran } from "@/lib/ambang";
@@ -247,8 +248,10 @@ export async function evaluasiSiklus(opsi: {
       return;
     }
 
-    const [acuanR0, acuanPrisma, sekarang, lampau, prismaSite, keadaanLama] = await Promise.all([
+    const [acuanR0, r0Prisma, acuanPrisma, sekarang, lampau, prismaSite, keadaanLama] = await Promise.all([
       barisSesi(r0.id_log, false),
+      // R0 per prisma menggantikan tembakan di sesi R0 site (aturan-r0-prisma.ts).
+      bacaR0Prisma(site),
       // Prisma yang arah bidiknya diperbarui diukur terhadap acuan barunya.
       acuanBerlaku(site, idLog),
       barisSesi(idLog, true),
@@ -259,6 +262,8 @@ export async function evaluasiSiklus(opsi: {
       `,
       prisma.statusPrisma.findMany({ where: { site } }),
     ]);
+
+    for (const r of r0Prisma) acuanR0.set(r.idPrisma, r.baris);
 
     if (prismaSite.length === 0) {
       console.log(`${tag} ${site}: tidak ada prisma terdaftar — dilewati`);
@@ -581,6 +586,9 @@ export async function evaluasiSiklus(opsi: {
         .map((p) => acuanPrisma.get(p.id_prisma))
         .filter((a): a is AcuanBerlaku => a !== undefined)
         .map((a) => ({ idPrisma: a.idPrisma, waktuTembakan: a.waktuTembakan })),
+      r0Prisma: r0Prisma
+        .filter((r) => prismaSite.some((p) => p.id_prisma === r.idPrisma))
+        .map((r) => ({ idPrisma: r.idPrisma, waktuSesi: r.waktuSesi })),
     };
 
     const hasilKirim = await kirimPeringatan(site, ringkasan);

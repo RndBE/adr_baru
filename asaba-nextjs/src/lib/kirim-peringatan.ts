@@ -30,6 +30,7 @@
  */
 import { type StatusLabel, statusTerburuk } from "@/lib/ambang";
 import { teksAcuanPrisma } from "@/lib/aturan-acuan";
+import { teksR0Prisma } from "@/lib/aturan-r0-prisma";
 import { labelPrisma } from "@/lib/label-prisma";
 
 export interface BarisPerubahan {
@@ -78,6 +79,8 @@ export interface RingkasanSiklus {
    * kemarin Awas sekarang Normal. Lihat aturan-acuan.ts.
    */
   acuanPrisma?: Array<{ idPrisma: string; waktuTembakan: string }>;
+  /** Prisma yang titik nolnya R0 sendiri, bukan R0 site (aturan-r0-prisma.ts). */
+  r0Prisma?: Array<{ idPrisma: string; waktuSesi: string }>;
   /**
    * Nama prisma site (slot → nama dari Prism Config). Pesan menyebut prisma
    * sebagai "DF5 (P4)" — nama yang tampil di website beserta slot RTS-nya.
@@ -166,9 +169,14 @@ export function susunTeks(r: RingkasanSiklus): string {
     baris.push("");
     baris.push(`Acuan R0: sesi ${r.acuanR0}${r.waktuAcuanR0 ? ` · ${r.waktuAcuanR0}` : ""}`);
   }
+  const r0Sendiri = teksR0Prisma(r.r0Prisma ?? [], r.namaPrisma);
+  if (r0Sendiri) {
+    if (!r.acuanR0) baris.push("");
+    baris.push(r0Sendiri);
+  }
   const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? [], r.namaPrisma);
   if (acuanBaru) {
-    if (!r.acuanR0) baris.push("");
+    if (!r.acuanR0 && !r0Sendiri) baris.push("");
     baris.push(acuanBaru);
   }
 
@@ -440,6 +448,8 @@ export function susunHtml(r: RingkasanSiklus): string {
       `Acuan R0: sesi ${esc(r.acuanR0)}${r.waktuAcuanR0 ? ` · ${esc(r.waktuAcuanR0)}` : ""}`
     );
   }
+  const r0Sendiri = teksR0Prisma(r.r0Prisma ?? [], r.namaPrisma);
+  if (r0Sendiri) catatan.push(esc(r0Sendiri));
   const acuanBaru = teksAcuanPrisma(r.acuanPrisma ?? [], r.namaPrisma);
   if (acuanBaru) catatan.push(esc(acuanBaru));
   if (catatan.length > 0) {

@@ -1,8 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifikasiKodeAkses } from "@/lib/kode-akses";
 import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { hapusAcuanSite, sesiAcuanPrisma } from "@/lib/acuan-prisma";
+import { cabutR0PrismaSite, r0PrismaDiSesi } from "@/lib/r0-prisma";
+import { barisGantiR0Site } from "@/lib/aturan-r0-prisma";
+import { namaOperator } from "@/lib/api-kejadian";
+import { kabarkanSetelan } from "@/lib/laporan-wa-server";
+import { teksWaktuDb } from "@/lib/kejadian-alarm";
 
 /**
  * PATCH /api/log-kontrol/[id_log]
@@ -128,6 +133,26 @@ export async function PATCH(
       );
     }
 
+    // R0 per prisma ikut dicabut: R0 site baru berlaku untuk semua prisma lagi
+    // (aturan-r0-prisma.ts). Perubahannya dikabarkan ke grup Geotek + Teknis.
+    const oleh = await namaOperator();
+    const dicabut = await cabutR0PrismaSite(log.site, oleh);
+    if (dicabut.length > 0) console.log(`[r0] ${log.site}: R0 prisma ${dicabut.join(", ")} dicabut`);
+    const nama = new Map(
+      (
+        await prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
+          SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${log.site}
+        `
+      ).map((p) => [p.id_prisma, p.nama_prisma])
+    );
+    const site = log.site;
+    const baris = barisGantiR0Site({
+      waktuSesi: teksWaktuDb(log.datetime),
+      idLog: id_log,
+      dicabut: dicabut.map((id) => ({ idPrisma: id, namaPrisma: nama.get(id) })),
+    });
+    after(() => kabarkanSetelan(site, [baris], oleh));
+
     return NextResponse.json({
       success: true,
       data: { id_log, site: log.site, berubah: true },
@@ -203,6 +228,21 @@ export async function DELETE(
           error:
             `Sesi ini menyimpan tembakan acuan baru ${acuanPrismaDiSini.join(", ")} (arah bidik diperbarui), ` +
             `jadi tidak bisa dihapus. Pergeseran prisma itu dihitung terhadap tembakan di sesi ini.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Tembakan R0 sendiri sebuah prisma ada di sesi ini: menghapusnya membuat
+    // titik nol prisma itu hilang dan seluruh riwayatnya ikut berubah.
+    const r0PrismaDiSini = await r0PrismaDiSesi(id_log);
+    if (r0PrismaDiSini.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            `Sesi ini menyimpan tembakan R0 prisma ${r0PrismaDiSini.join(", ")}, jadi tidak bisa dihapus. ` +
+            `Kembalikan prisma itu ke R0 site (Acuan R0 → pilih prisma) dulu kalau memang perlu dihapus.`,
         },
         { status: 409 }
       );

@@ -5,6 +5,7 @@ import { nfloat, rotateEN } from "@/lib/coordinates";
 import { getSite } from "@/lib/sites";
 import { toleransiMm } from "@/lib/akurasi-rts";
 import { bacaAcuanSite } from "@/lib/acuan-prisma";
+import { bacaR0Prisma } from "@/lib/r0-prisma";
 import {
   bacaInterval,
   FORMAT_STEMPEL,
@@ -169,6 +170,12 @@ export async function GET(request: NextRequest) {
       if (acuan.has(id)) continue; // yang paling awal, sama dengan /api/deformasi
       const ref = keAcuan(b, siteConfig.rotation);
       if (ref) acuan.set(id, ref);
+    }
+    // R0 per prisma menggantikannya untuk seluruh riwayat prisma itu (aturan-r0-prisma.ts).
+    for (const r of await bacaR0Prisma(site)) {
+      if (!idSlot.includes(r.idPrisma)) continue;
+      const ref = keAcuan(r.baris, siteConfig.rotation);
+      if (ref) acuan.set(r.idPrisma, ref);
     }
 
     // ── Acuan baru per prisma (Perbarui arah bidik) ──

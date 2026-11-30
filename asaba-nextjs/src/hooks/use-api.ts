@@ -58,6 +58,35 @@ export function useLoggerDetail(id: string | null) {
  * tergeser keluar dalam belasan jam — halaman lalu menulis "Acuan R0 belum
  * ditetapkan" padahal R0 ada dan dipakai perhitungan.
  */
+/** R0 site dan R0 sendiri tiap prisma (GET /api/r0-prisma, aturan-r0-prisma.ts). */
+export interface R0PrismaInfo {
+  id_prisma: string;
+  nama_prisma: string | null;
+  r0: {
+    id_log: string;
+    waktu: string;
+    ditetapkan: string;
+    oleh: string | null;
+    alasan: string | null;
+    geser_dibuang_mm: number | null;
+  } | null;
+}
+
+export function useR0Prisma(site?: string | null) {
+  const { data, error, isLoading, mutate } = useSWR(
+    site ? `/api/r0-prisma?${new URLSearchParams({ site })}` : null,
+    fetcher,
+    { revalidateOnFocus: false }
+  );
+  return {
+    r0Site: (data?.data?.r0_site ?? null) as { id_log: string; waktu: string } | null,
+    prisma: (data?.data?.prisma ?? []) as R0PrismaInfo[],
+    isLoading: !!site && isLoading,
+    isError: !!error || data?.success === false,
+    mutate,
+  };
+}
+
 export function useAcuanR0(site?: string | null) {
   const { data, error, isLoading, mutate } = useSWR(
     site ? `/api/log-kontrol?${new URLSearchParams({ site, limit: "1", with_prisma: "false", r0: "1" })}` : null,

@@ -17,8 +17,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useR0Prisma } from "@/hooks/use-api";
+import { labelPrisma } from "@/lib/label-prisma";
 import { fmtDate } from "./format";
 import type { LogKontrolRow } from "./derive";
+
+/** Nilai pilihan "Berlaku untuk" yang berarti R0 site, bukan satu prisma. */
+const SEMUA = "__semua__";
 
 /**
  * Keterangan acuan R0, dan penggantiannya.
@@ -30,13 +35,18 @@ import type { LogKontrolRow } from "./derive";
  * (PATCH /api/log-kontrol/[id_log]), jadi kontrolnya kembali — kali ini dengan
  * yang di baliknya.
  *
- * Dijaga kode akses seperti perintah kontrol. Mengganti acuan menggeser SELURUH
- * angka pergeseran site sekaligus, dan sejak jalur peringatan ada, ikut
- * menghitung ulang ambang yang memutuskan orang dibangunkan tengah malam.
+ * Sejak 30 Nov 2026 R0 juga bisa dipilih per prisma ("Berlaku untuk"): tembakan
+ * prisma itu di running yang dipilih jadi titik nol seluruh riwayatnya
+ * (POST/DELETE /api/r0-prisma, aturan-r0-prisma.ts). Prisma lain tidak berubah.
+ *
+ * Dijaga kode akses seperti perintah kontrol. Mengganti acuan menggeser angka
+ * pergeseran sekaligus, dan sejak jalur peringatan ada, ikut menghitung ulang
+ * ambang yang memutuskan orang dibangunkan tengah malam.
  */
 export function R0Dialog({
   open,
   onOpenChange,
+  site,
   siteNama,
   r0Log,
   jumlahSesi,
@@ -45,6 +55,8 @@ export function R0Dialog({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** Slug site yang sedang dilihat. */
+  site: string | null;
   siteNama: string;
   /** Sesi yang bertanda r0 = 1 untuk site ini. Null bila belum ada. */
   r0Log: LogKontrolRow | null;
@@ -54,46 +66,89 @@ export function R0Dialog({
   /** Dipanggil sesudah acuan berpindah, supaya pemanggil memuat ulang datanya. */
   onSaved: () => void;
 }) {
+  const { prisma: daftarPrisma, mutate: muatUlangR0Prisma } = useR0Prisma(open ? site : null);
+  const [untuk, setUntuk] = useState(SEMUA);
   const [pilihan, setPilihan] = useState("");
+  const [alasan, setAlasan] = useState("");
   const [kode, setKode] = useState("");
   const [galat, setGalat] = useState("");
   const [menyimpan, setMenyimpan] = useState(false);
+
+  const prismaDipilih = untuk === SEMUA ? null : daftarPrisma.find((p) => p.id_prisma === untuk) ?? null;
+  const labelDipilih = prismaDipilih ? labelPrisma(prismaDipilih.id_prisma, prismaDipilih.nama_prisma) : "";
+  const r0Sendiri = daftarPrisma.filter((p) => p.r0 !== null);
+  /** Sesi titik nol yang berlaku sekarang untuk pilihan "Berlaku untuk". */
+  const acuanSekarang = prismaDipilih?.r0?.id_log ?? r0Log?.id_log ?? "";
 
   // Bersihkan tiap kali dibuka. Kode akses khususnya tidak boleh menggantung di
   // state sesudah dialog ditutup — dan pilihan yang basi bisa menunjuk sesi
   // milik site yang sudah berganti di belakang dialog.
   useEffect(() => {
     if (open) {
+      setUntuk(SEMUA);
       setPilihan(r0Log?.id_log ?? "");
+      setAlasan("");
       setKode("");
       setGalat("");
     }
   }, [open, r0Log?.id_log]);
 
+  const gantiUntuk = (v: string) => {
+    setUntuk(v);
+    setGalat("");
+    const p = daftarPrisma.find((x) => x.id_prisma === v);
+    setPilihan(p?.r0?.id_log ?? r0Log?.id_log ?? "");
+  };
+
+  const tandaSekarang = (idLog: string) => (idLog === acuanSekarang ? " · R0 sekarang" : "");
+  const opsiUntuk = useMemo(
+    () => [
+      { value: SEMUA, label: "Semua prisma (R0 site)" },
+      ...daftarPrisma.map((p) => ({
+        value: p.id_prisma,
+        label: `${labelPrisma(p.id_prisma, p.nama_prisma)}${p.r0 ? " · R0 sendiri" : ""}`,
+      })),
+    ],
+    [daftarPrisma]
+  );
   const opsi = useMemo(
     () =>
       sesiSite.map((l) => ({
         value: l.id_log,
-        label: `${fmtDate(l.datetime)} · ${l.id_log}${Number(l.r0) === 1 ? " · R0 sekarang" : ""}`,
+        label: `${fmtDate(l.datetime)} · ${l.id_log}${l.id_log === acuanSekarang ? " · R0 sekarang" : ""}`,
       })),
-    [sesiSite]
+    [sesiSite, acuanSekarang]
   );
 
-  const berubah = pilihan !== "" && pilihan !== (r0Log?.id_log ?? "");
-  const bisaSimpan = berubah && kode.trim() !== "" && !menyimpan;
+  const berubah = pilihan !== "" && pilihan !== acuanSekarang;
+  const bisaSimpan = berubah && kode.trim() !== "" && !menyimpan && (untuk === SEMUA || prismaDipilih !== null);
+  const bisaKembali = prismaDipilih?.r0 != null && kode.trim() !== "" && !menyimpan;
 
-  const simpan = async () => {
-    if (!bisaSimpan) return;
+  const kirim = async (cara: "simpan" | "kembali") => {
+    if (cara === "simpan" ? !bisaSimpan : !bisaKembali) return;
     setMenyimpan(true);
     setGalat("");
     try {
-      const res = await fetch(`/api/log-kontrol/${encodeURIComponent(pilihan)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kode_akses: kode }),
-      }).then((r) => r.json());
+      const res =
+        untuk === SEMUA
+          ? await fetch(`/api/log-kontrol/${encodeURIComponent(pilihan)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ kode_akses: kode }),
+            }).then((r) => r.json())
+          : await fetch("/api/r0-prisma", {
+              method: cara === "kembali" ? "DELETE" : "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                site,
+                id_prisma: untuk,
+                ...(cara === "simpan" ? { id_log: pilihan, alasan } : {}),
+                kode_akses: kode,
+              }),
+            }).then((r) => r.json());
 
       if (res.success) {
+        void muatUlangR0Prisma();
         onSaved();
         onOpenChange(false);
       } else {
@@ -118,22 +173,44 @@ export function R0Dialog({
           </DialogTitle>
           <DialogDescription>
             Semua pergeseran di halaman ini dihitung sebagai selisih terhadap satu sesi acuan.
-            Sesi itulah yang disebut R0.
+            Sesi itulah yang disebut R0. Prisma tertentu bisa diberi R0 sendiri.
           </DialogDescription>
         </DialogHeader>
 
         <div className="rounded-[12px] bg-[#F3F4F8] p-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b6f8e]">
-            Berlaku untuk {siteNama}
+            {prismaDipilih ? `Titik nol ${labelDipilih}` : `Berlaku untuk ${siteNama}`}
           </p>
-          {r0Log ? (
+          {prismaDipilih?.r0 ? (
+            <>
+              <p className="mt-1.5 font-mono text-[19px] font-semibold tabular-nums text-[#14173a]">
+                {fmtDate(prismaDipilih.r0.waktu)}
+              </p>
+              <p className="mt-1 text-[12px] leading-relaxed text-[#4f5374]">
+                R0 sendiri, sesi <span className="font-mono">{prismaDipilih.r0.id_log}</span> · ditetapkan{" "}
+                {fmtDate(prismaDipilih.r0.ditetapkan)}
+                {prismaDipilih.r0.oleh ? ` oleh ${prismaDipilih.r0.oleh}` : ""}
+                {prismaDipilih.r0.alasan ? ` · ${prismaDipilih.r0.alasan}` : ""}
+              </p>
+            </>
+          ) : r0Log ? (
             <>
               <p className="mt-1.5 font-mono text-[19px] font-semibold tabular-nums text-[#14173a]">
                 {fmtDate(r0Log.datetime)}
               </p>
-              <p className="mt-1 text-[12px] text-[#4f5374]">
-                Sesi <span className="font-mono">{r0Log.id_log}</span> · dibandingkan dengan{" "}
-                {jumlahSesi} sesi lain di site ini.
+              <p className="mt-1 text-[12px] leading-relaxed text-[#4f5374]">
+                {prismaDipilih ? (
+                  <>
+                    Ikut R0 site, sesi <span className="font-mono">{r0Log.id_log}</span>.
+                  </>
+                ) : (
+                  <>
+                    Sesi <span className="font-mono">{r0Log.id_log}</span> · dibandingkan dengan{" "}
+                    {jumlahSesi} sesi lain di site ini.
+                    {r0Sendiri.length > 0 &&
+                      ` R0 sendiri: ${r0Sendiri.map((p) => labelPrisma(p.id_prisma, p.nama_prisma)).join(", ")}.`}
+                  </>
+                )}
               </p>
             </>
           ) : (
@@ -149,6 +226,22 @@ export function R0Dialog({
 
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-semibold text-[#4f5374]">Berlaku untuk</span>
+            <Select value={untuk} onValueChange={(v) => gantiUntuk(v as string)} items={opsiUntuk}>
+              <SelectTrigger className="h-9 w-full cursor-pointer border-[#D1D5DB] text-sm">
+                <SelectValue placeholder="Pilih prisma" />
+              </SelectTrigger>
+              <SelectContent>
+                {opsiUntuk.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+
+          <label className="flex flex-col gap-1.5">
             <span className="text-[12px] font-semibold text-[#4f5374]">Jadikan acuan</span>
             <Select
               value={pilihan}
@@ -162,12 +255,24 @@ export function R0Dialog({
                 {sesiSite.map((l) => (
                   <SelectItem key={l.id_log} value={l.id_log}>
                     {fmtDate(l.datetime)} · {l.id_log}
-                    {Number(l.r0) === 1 ? " · R0 sekarang" : ""}
+                    {tandaSekarang(l.id_log)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </label>
+
+          {prismaDipilih && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-semibold text-[#4f5374]">Alasan (opsional)</span>
+              <Input
+                value={alasan}
+                onChange={(e) => setAlasan(e.target.value)}
+                placeholder="Mis. prisma dipasang ulang"
+                maxLength={255}
+              />
+            </label>
+          )}
 
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] font-semibold text-[#4f5374]">Kode akses</span>
@@ -178,15 +283,28 @@ export function R0Dialog({
               placeholder="Kode akses kontrol"
               autoComplete="off"
               onKeyDown={(e) => {
-                if (e.key === "Enter") void simpan();
+                if (e.key === "Enter") void kirim("simpan");
               }}
             />
           </label>
 
           <p className="text-[12px] leading-relaxed text-[#6b6f8e]">
-            Mengganti acuan menghitung ulang seluruh pergeseran site ini sekaligus, dan mereset
-            keadaan peringatan tiap prisma — tingkat yang sedang berlaku dibangun ulang dari nol
-            selama tiga siklus berikutnya.
+            {prismaDipilih ? (
+              <>
+                Seluruh riwayat {labelDipilih} dihitung ulang terhadap tembakannya di running yang
+                dipilih; prisma lain tidak berubah. Acuan baru dari Perbarui arah bidik untuk prisma
+                ini ikut dihapus. Status prisma ini langsung dinilai ulang (naik tetap lewat
+                konfirmasi running berikutnya), dan perubahannya dikabarkan ke grup Geotek dan Teknis.
+              </>
+            ) : (
+              <>
+                Mengganti acuan menghitung ulang seluruh pergeseran site ini sekaligus, dan mereset
+                keadaan peringatan tiap prisma — tingkat yang sedang berlaku dibangun ulang dari nol
+                selama tiga siklus berikutnya.
+                {r0Sendiri.length > 0 &&
+                  ` R0 sendiri ${r0Sendiri.map((p) => labelPrisma(p.id_prisma, p.nama_prisma)).join(", ")} ikut dicabut.`}
+              </>
+            )}
           </p>
 
           {galat && (
@@ -196,7 +314,7 @@ export function R0Dialog({
           )}
         </div>
 
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={() => onOpenChange(false)}
@@ -204,9 +322,19 @@ export function R0Dialog({
           >
             Tutup
           </button>
+          {prismaDipilih?.r0 && (
+            <button
+              type="button"
+              onClick={() => void kirim("kembali")}
+              disabled={!bisaKembali}
+              className="h-9 cursor-pointer rounded-[9px] px-4 text-[13px] font-semibold text-[#303481] ring-1 ring-[#303481]/30 outline-none transition-colors hover:bg-[#F3F4F8] focus-visible:ring-2 focus-visible:ring-[#303481]/40 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Kembali ke R0 site
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void simpan()}
+            onClick={() => void kirim("simpan")}
             disabled={!bisaSimpan}
             className="h-9 cursor-pointer rounded-[9px] bg-[#303481] px-4 text-[13px] font-semibold text-white outline-none transition-colors hover:bg-[#252865] focus-visible:ring-2 focus-visible:ring-[#303481]/40 disabled:cursor-not-allowed disabled:opacity-40"
           >

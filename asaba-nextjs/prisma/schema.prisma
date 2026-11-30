@@ -814,6 +814,30 @@ model AcuanPrisma {
   @@map("acuan_prisma")
 }
 
+/// R0 per prisma: tembakan `id_rts` jadi titik nol prisma itu untuk seluruh
+/// riwayatnya, menggantikan R0 site. Yang berlaku: dicabut = null. Lihat
+/// migrasi 035 dan src/lib/r0-prisma.ts.
+model R0Prisma {
+  id               Int       @id @default(autoincrement())
+  site             String    @db.VarChar(50)
+  id_prisma        String    @db.VarChar(20)
+  /// rts.id tembakan titik nol.
+  id_rts           Int
+  /// Sesi tembakan itu — log_kontrol.id_log.
+  id_log           String    @db.VarChar(20)
+  /// Pergeseran tembakan itu terhadap titik nol sebelumnya: yang dibuang.
+  geser_dibuang_mm Float?    @db.Double
+  alasan           String?   @db.VarChar(255)
+  ditetapkan       DateTime  @db.DateTime(0)
+  oleh             String?   @db.VarChar(100)
+  dicabut          DateTime? @db.DateTime(0)
+  dicabut_oleh     String?   @db.VarChar(100)
+
+  @@index([site, id_prisma], map: "r0_prisma_site_idx")
+  @@index([id_log], map: "r0_prisma_log_idx")
+  @@map("r0_prisma")
+}
+
 /// Riwayat perubahan tingkat yang SUDAH terkonfirmasi. Calon yang gugur di
 /// tengah tidak masuk sini.
 model LogPeringatan {

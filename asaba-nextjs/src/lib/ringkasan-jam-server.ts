@@ -15,6 +15,7 @@
 import { prisma } from "@/lib/prisma";
 import { getSite } from "@/lib/sites";
 import { acuanBerlaku } from "@/lib/acuan-prisma";
+import { bacaR0Prisma } from "@/lib/r0-prisma";
 import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
 import { batasTakWajarMm } from "@/lib/peredam";
 import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
@@ -133,6 +134,9 @@ export async function bacaRunningRentang(site: string, mulai: string, akhir: str
   // Acuan R0: tembakan PERTAMA tiap prisma di sesi R0, sama dengan evaluasi-siklus.ts.
   const acuanR0 = new Map<string, BarisRts>();
   for (const b of barisR0) if (b.sensor1 && !acuanR0.has(b.sensor1)) acuanR0.set(b.sensor1, b);
+  // R0 per prisma menggantikannya (aturan-r0-prisma.ts).
+  const r0Prisma = await bacaR0Prisma(site);
+  for (const r of r0Prisma) acuanR0.set(r.idPrisma, r.baris);
 
   const ambang = cfg.thresholds;
   const batasTakWajar = batasTakWajarMm(ambang);
@@ -177,7 +181,7 @@ export async function bacaRunningRentang(site: string, mulai: string, akhir: str
       }),
     });
   }
-  return { cfg, r0, urutan, nama, running };
+  return { cfg, r0, r0Prisma, urutan, nama, running };
 }
 
 export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: string): Promise<HasilRingkasanJam> {

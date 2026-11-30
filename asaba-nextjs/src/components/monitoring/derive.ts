@@ -42,6 +42,11 @@ export interface PengukuranRow {
   toleransi_mm?: number | null;
   /** Prisma dinonaktifkan sementara pada waktu sesi ini — tidak dinilai. */
   nonaktif?: { teks: string; sampai: string; alasan: string; oleh: string | null; id: number } | null;
+  /**
+   * Titik nol seluruh riwayat prisma ini: R0 sendiri (`sendiri`, lihat
+   * aturan-r0-prisma.ts) atau R0 site. Kosong pada respons lama.
+   */
+  acuan_r0?: { id_log: string | null; waktu: string | null; sendiri: boolean } | null;
   temp_tembak?: {
     /** Pembacaan acuan R0. */
     E0?: number;

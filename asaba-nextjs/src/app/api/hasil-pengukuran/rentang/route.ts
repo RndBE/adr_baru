@@ -6,6 +6,7 @@ import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { nomorSlot } from "@/lib/step-record";
 import { hasilTembakan, type BarisTembakan, type HasilTembakan } from "@/lib/hasil-tembakan";
 import { bacaAcuanSite } from "@/lib/acuan-prisma";
+import { bacaR0Prisma } from "@/lib/r0-prisma";
 import { acuanUntuk } from "@/lib/aturan-acuan";
 
 /**
@@ -112,6 +113,8 @@ export async function GET(request: NextRequest) {
       const id = String(b.sensor1 ?? "");
       if (id && !r0.has(id)) r0.set(id, b);
     }
+    // R0 per prisma menggantikannya (aturan-r0-prisma.ts).
+    for (const r of await bacaR0Prisma(site)) r0.set(r.idPrisma, r.baris);
 
     const acuanBaru = await bacaAcuanSite(site);
 

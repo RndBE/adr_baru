@@ -161,8 +161,22 @@ export async function bacaAcuanSite(site: string): Promise<AcuanSite[]> {
   }
 }
 
-/** Tembakan pertama prisma di sesi R0 bertanda — acuan bawaannya. */
+/**
+ * Titik nol bawaan prisma: tembakan R0 prisma itu sendiri (r0_prisma, migrasi
+ * 035) bila ada, selain itu tembakan pertamanya di sesi R0 bertanda.
+ */
 async function tembakanR0(site: string, idPrisma: string): Promise<BarisRts | undefined> {
+  try {
+    const sendiri = await prisma.$queryRaw<BarisRts[]>`
+      SELECT r.sensor1, r.sensor7, r.sensor8, r.sensor9, r.sensor10
+      FROM r0_prisma a JOIN rts r ON r.id = a.id_rts
+      WHERE a.site = ${site} AND a.id_prisma = ${idPrisma} AND a.dicabut IS NULL
+      ORDER BY a.id DESC LIMIT 1
+    `;
+    if (sendiri[0]) return sendiri[0];
+  } catch {
+    // Migrasi 035 belum dijalankan: R0 site saja, seperti dulu.
+  }
   const r0 = await prisma.logKontrol.findFirst({ where: { site, r0: 1 }, select: { id_log: true } });
   if (!r0) return undefined;
   const baris = await prisma.$queryRaw<BarisRts[]>`

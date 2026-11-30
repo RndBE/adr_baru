@@ -107,6 +107,7 @@ const geotek = teksRingkasanGeotek({
   ],
   kejadian: [{ tingkat: "Waspada", label: "DF7 (P6)", mulai: "2026-11-30 02:15:00", pulih: "2026-11-30 02:35:00", hasil: "palsu", penyebab: "RTS goyang" }],
   acuanR0: "sesi 091531 · sejak 24 Nov 09:15",
+  r0Prisma: "R0 sendiri: DF5 (P4) running 30 Nov 08:01",
 }).split("\n");
 assert.equal(geotek[0], "*[Ringkasan Geoteknik] Kolam BPP 1-4 · 29 Nov 18:00 → 30 Nov 06:00*");
 assert.equal(geotek[1], "Running 70 · tembakan berhasil 86%");
@@ -116,6 +117,7 @@ assert.ok(geotek.includes("DF7 (P6): tidak terbaca 5 running · Normal"));
 assert.ok(geotek.includes("DF8 (P8): nonaktif"));
 assert.ok(geotek.includes("Kejadian: Waspada DF7 (P6) 02:15 → pulih 02:35 · Palsu (RTS goyang)"));
 assert.ok(geotek.includes("Acuan R0: sesi 091531 · sejak 24 Nov 09:15"));
+assert.equal(geotek[geotek.length - 1], "R0 sendiri: DF5 (P4) running 30 Nov 08:01", "R0 per prisma di bawah Acuan R0");
 const kosong = teksRingkasanGeotek({
   namaSite: "S", mulai: "2026-11-29 18:00:00", akhir: "2026-11-30 06:00:00",
   jumlahRunning: 0, persenBerhasil: null, prisma: [], kejadian: [], acuanR0: null,

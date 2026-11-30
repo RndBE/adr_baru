@@ -685,6 +685,7 @@ function HasilPengukuranContent() {
       <R0Dialog
         open={r0Open}
         onOpenChange={setR0Open}
+        site={logAktif?.site ?? (siteFilter || null)}
         siteNama={namaSiteAktif}
         r0Log={r0Log}
         jumlahSesi={Math.max(0, sesiSiteAktif.length - 1)}

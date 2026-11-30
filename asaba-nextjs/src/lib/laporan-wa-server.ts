@@ -15,6 +15,7 @@ import { tingkatSite } from "@/lib/ews";
 import { labelPrisma } from "@/lib/label-prisma";
 import { sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { fmtWaktuPendek } from "@/lib/aturan-kejadian";
+import { teksR0Prisma } from "@/lib/aturan-r0-prisma";
 import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
 import { bacaRunningRentang, type RunningRentang } from "@/lib/ringkasan-jam-server";
 import { GRUP_GEOTEK_TEKNIS, kirimKabar, tujuanWhatsapp, type GrupWa } from "@/lib/kirim-peringatan";
@@ -145,6 +146,10 @@ export async function susunRingkasanGeotek(site: string, mulai: string, akhir: s
     prisma: prisma_,
     kejadian: kejadianRingkas,
     acuanR0: r0 ? `sesi ${r0.id_log} · sejak ${fmtWaktuPendek(teksWaktuDb(r0.datetime))}` : null,
+    r0Prisma: teksR0Prisma(
+      data.r0Prisma.filter((r) => urutan.includes(r.idPrisma)),
+      Object.fromEntries(nama)
+    ),
   });
 }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { acuanBerlaku } from "@/lib/acuan-prisma";
+import { bacaR0Prisma, petaR0Prisma } from "@/lib/r0-prisma";
 import { Prisma } from "@prisma/client";
 import { nfloat, fmt, rotateEN, arah8ID, utm2ll } from "@/lib/coordinates";
 import {
@@ -93,6 +94,11 @@ export async function GET(request: NextRequest) {
     // sesi-sesi sesudah tembakan acuan itu — sama dengan evaluasi-siklus.ts,
     // supaya angka di layar cocok dengan status alarm dan pesan WhatsApp.
     const acuanPrisma = await acuanBerlaku(site, idLog);
+    // R0 per prisma menggantikan tembakan di sesi R0 site (aturan-r0-prisma.ts).
+    const r0Prisma = petaR0Prisma(await bacaR0Prisma(site));
+    const [logR0] = await prisma.$queryRaw<Array<{ waktu: string }>>`
+      SELECT DATE_FORMAT(datetime, '%Y-%m-%d %H:%i:%s') AS waktu FROM log_kontrol WHERE id_log = ${firstLogId} LIMIT 1
+    `;
     // Prisma yang dinonaktifkan sementara pada waktu sesi ini: tidak dinilai.
     const nonaktif = await nonaktifPadaSite(site, datetime.slice(0, 19).replace("T", " "));
 
@@ -134,10 +140,13 @@ export async function GET(request: NextRequest) {
           LIMIT 1
         `;
 
-        // Baseline measurement: acuan baru prisma ini bila ada, selain itu R0.
+        // Baseline measurement: acuan baru prisma ini bila ada, lalu R0
+        // prisma itu sendiri, selain itu R0 site.
         const acuanBaru = acuanPrisma.get(idPrisma);
-        const firstData = acuanBaru
-          ? await prisma.$queryRaw<Array<Record<string, unknown>>>`SELECT * FROM rts WHERE id = ${acuanBaru.idRts} LIMIT 1`
+        const r0Sendiri = r0Prisma.get(idPrisma);
+        const idRtsAcuan = acuanBaru?.idRts ?? r0Sendiri?.idRts;
+        const firstData = idRtsAcuan
+          ? await prisma.$queryRaw<Array<Record<string, unknown>>>`SELECT * FROM rts WHERE id = ${idRtsAcuan} LIMIT 1`
           : await prisma.$queryRaw<Array<Record<string, unknown>>>`
           SELECT * FROM rts 
           WHERE id_kontrol = ${firstLogId} AND sensor1 = ${idPrisma}
@@ -249,6 +258,10 @@ export async function GET(request: NextRequest) {
           id_logger: idLogger,
           waktu: current.waktu || datetime,
           acuan_prisma: acuanBaru ? { id_log: acuanBaru.idLog, waktu: acuanBaru.waktuTembakan } : null,
+          // Titik nol seluruh riwayat prisma ini: R0 sendiri, atau R0 site.
+          acuan_r0: r0Sendiri
+            ? { id_log: r0Sendiri.idLog, waktu: r0Sendiri.waktuSesi, sendiri: true }
+            : { id_log: firstLogId, waktu: logR0?.waktu ?? null, sendiri: false },
           // Toleransi alat (mm) — klien menambahkannya ke ambang pergeseran
           // site saat menilai status prisma ini (components/monitoring/derive.ts).
           toleransi_mm: toleransi,

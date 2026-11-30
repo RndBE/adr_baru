@@ -179,6 +179,21 @@ cek(
   // tanpa tahu angka itu diukur terhadap apa.
   cek("teks menyebut acuan R0", susunTeks(r).includes("Acuan R0: sesi LOG123"), true);
   cek("HTML menyebut acuan R0", susunHtml(r).includes("Acuan R0: sesi LOG123"), true);
+  cek("tanpa R0 per prisma tidak ada baris R0 sendiri", susunTeks(r).includes("R0 sendiri"), false);
+}
+
+{
+  // R0 per prisma (aturan-r0-prisma.ts): prisma yang titik nolnya bukan R0 site disebut.
+  const r = ringkasan({
+    acuanR0: "LOG123",
+    waktuAcuanR0: "2026-01-04",
+    r0Prisma: [{ idPrisma: "P4", waktuSesi: "2026-11-30 08:01:12" }],
+    namaPrisma: { P4: "DF5" },
+  });
+  const teks = susunTeks(r).split("\n");
+  const i = teks.findIndex((b) => b.startsWith("Acuan R0:"));
+  cek("R0 sendiri tepat di bawah Acuan R0", teks[i + 1], "R0 sendiri: DF5 (P4) running 30 Nov 08:01");
+  cek("HTML menyebut R0 sendiri", susunHtml(r).includes("R0 sendiri: DF5 (P4) running 30 Nov 08:01"), true);
 }
 
 // ── Setiap prisma dilaporkan tingkat dan angkanya ───────────────────────────

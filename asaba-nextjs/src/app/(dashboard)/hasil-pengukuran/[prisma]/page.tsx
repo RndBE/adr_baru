@@ -202,6 +202,11 @@ function DetailPrismaContent() {
   // R0 yang lebih tua tampil "belum ditetapkan" dan rentang grafik bawaannya
   // tidak lagi berpijak pada R0.
   const { r0Log, isLoading: logsLoading } = useAcuanR0(siteSlug);
+  // R0 sendiri prisma ini (aturan-r0-prisma.ts) menggantikan R0 site untuk
+  // seluruh riwayatnya: tanggalnya yang dipakai rentang bawaan dan hitungan
+  // "pembacaan sebelum R0".
+  const r0Sendiri = row?.acuan_r0?.sendiri ? row.acuan_r0 : null;
+  const waktuR0: string | Date | null = r0Sendiri?.waktu ?? r0Log?.datetime ?? null;
 
   // ── Turunan sesi ini ──
   const t = row?.temp_tembak;
@@ -251,7 +256,7 @@ function DetailPrismaContent() {
   const muatRiwayat = useCallback(
     async (d: Date, s: Date, j1: string, j2: string) => {
       if (!row || !acuanR0) return;
-      const r0Ms = keMs(r0Log?.datetime ?? null);
+      const r0Ms = keMs(waktuR0);
       const id = encodeURIComponent(String(row.id_prisma));
       const qDari = encodeURIComponent(`${ymd(d)} ${j1}:00`);
       const qSampai = encodeURIComponent(`${ymd(s)} ${j2}:59`);
@@ -302,7 +307,7 @@ function DetailPrismaContent() {
     },
     // acuanR0 dibangun ulang tiap render; yang menentukan isinya hanya row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [row, r0Log?.datetime]
+    [row, waktuR0]
   );
 
   // Muat otomatis sekali per prisma+sesi, setelah tanggal R0 diketahui
@@ -314,13 +319,13 @@ function DetailPrismaContent() {
     const kunci = `${idLog}|${row.id_prisma}`;
     if (kunciOtomatis.current === kunci) return;
     kunciOtomatis.current = kunci;
-    const r = rentangBawaan(r0Log?.datetime ? String(r0Log.datetime) : null, deformasi.tanggal);
+    const r = rentangBawaan(waktuR0 ? String(waktuR0) : null, deformasi.tanggal);
     setDari(r.dari);
     setSampai(r.sampai);
     setJamDari("00:00");
     setJamSampai("23:59");
     void muatRiwayat(r.dari, r.sampai, "00:00", "23:59");
-  }, [row, deformasi?.tanggal, idLog, logsLoading, r0Log?.datetime, muatRiwayat]);
+  }, [row, deformasi?.tanggal, idLog, logsLoading, waktuR0, muatRiwayat]);
 
   // Jejak untuk teropong: riwayat ada di bingkai mentah, vektor sesi di
   // bingkai site — diputar dengan sudut yang dibaca dari vektor sesi ini.
@@ -427,7 +432,9 @@ function DetailPrismaContent() {
       ]);
       ws.mergeCells("A1:F1");
       judul.getCell(1).font = { size: 13, bold: true };
-      ws.addRow([`Acuan R0: ${r0Log ? fmtDate(r0Log.datetime) : "—"}. Pergeseran = jarak horizontal dari R0.`]);
+      ws.addRow([
+        `Acuan R0: ${waktuR0 ? fmtDate(waktuR0) : "—"}${r0Sendiri ? " (R0 sendiri prisma ini)" : ""}. Pergeseran = jarak horizontal dari R0.`,
+      ]);
       ws.mergeCells("A2:F2");
       ws.addRow([]);
       const hdr = ws.addRow(["Waktu", "Pergeseran (mm)", "ΔZ (mm)", "Northing Y (m)", "Easting X (m)", "Elevasi Z (m)"]);
@@ -636,7 +643,11 @@ function DetailPrismaContent() {
                       <dd className="font-mono tabular-nums text-(--ink)">{sesiTanggal ?? "…"}</dd>
                       <dt>Acuan R0</dt>
                       <dd className="font-mono tabular-nums text-(--ink)">
-                        {logsLoading ? "…" : r0Log ? fmtDate(r0Log.datetime) : "belum ditetapkan"}
+                        {logsLoading
+                          ? "…"
+                          : waktuR0
+                            ? `${fmtDate(waktuR0)}${r0Sendiri ? " · R0 sendiri" : ""}`
+                            : "belum ditetapkan"}
                       </dd>
                     </dl>
                   )}
