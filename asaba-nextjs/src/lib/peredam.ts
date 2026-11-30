@@ -54,6 +54,13 @@ export interface KebijakanPeredam {
    * 0,1 berarti nilai harus turun 10% di bawah batas itu sebelum penurunan diakui.
    */
   histeresisRasio: number;
+  /**
+   * Berapa siklus beruntun nilai Normal harus terlihat sebelum PULIH ke Normal
+   * diakui. Dokumen pembagian grup WhatsApp (29 Nov 2026): "Pulih ke Normal —
+   * setelah 2 siklus berturut normal", supaya tidak bolak-balik. Penilaian
+   * memakai konfirmasi_sesi site; bawaan 1 = langsung.
+   */
+  konfirmasiPulih: number;
 }
 
 /**
@@ -120,6 +127,7 @@ export const KEBIJAKAN_BAWAAN: KebijakanPeredam = {
   jedaMs: 0,
   kirimMulaiDari: "Waspada",
   histeresisRasio: 0.1,
+  konfirmasiPulih: 1,
 };
 
 export type AlasanDiam =
@@ -214,8 +222,14 @@ export function nilaiPeredam(opsi: {
   }
 
   const beruntun = efektif === keadaan.tingkatCalon ? keadaan.hitungCalon + 1 : 1;
+  // Pulih ke Normal menunggu konfirmasiPulih siklus Normal beruntun. Siklus
+  // yang prismanya gagal ditembak tidak memutus hitungan (calon disimpan).
+  const perlu =
+    efektif === "Normal" && keadaan.tingkat !== "Normal"
+      ? Math.max(k.konfirmasiSiklus, k.konfirmasiPulih)
+      : k.konfirmasiSiklus;
 
-  if (beruntun < k.konfirmasiSiklus) {
+  if (beruntun < perlu) {
     return {
       keadaan: { ...keadaan, tingkatCalon: efektif, hitungCalon: beruntun },
       diakui: null,

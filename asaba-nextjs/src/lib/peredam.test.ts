@@ -314,5 +314,23 @@ cek("batas tak wajar Kolam BPP (Awas 150 mm) = 1,5 m", batasTakWajarMm(KOLAM), 1
 cek("batas tak wajar paling sedikit 1 m",
   batasTakWajarMm({ geser: { normalMax: 5, waspadaMax: 10, siagaMax: 20 }, laju: { waspadaMin: 1, siagaMin: 2, awasMin: 3 } }), 1000);
 
+// ── Pulih ke Normal menunggu N siklus Normal beruntun (konfirmasiPulih) ──
+{
+  const pol = { konfirmasiPulih: 2 };
+  const w: KeadaanPrisma = { ...keadaanAwal(), tingkat: "Waspada" };
+  const satu = nilaiPeredam({ keadaan: w, nilaiMm: 10, ambang: KOLAM, sekarangMs: 0, kebijakan: pol });
+  cek("pulih: 1 siklus Normal belum cukup", [satu.keadaan.tingkat, satu.diakui, satu.keadaan.tingkatCalon, satu.keadaan.hitungCalon], ["Waspada", null, "Normal", 1]);
+  const dua = nilaiPeredam({ keadaan: satu.keadaan, nilaiMm: 12, ambang: KOLAM, sekarangMs: 0, kebijakan: pol });
+  cek("pulih: 2 siklus Normal beruntun = pulih", [dua.keadaan.tingkat, dua.diakui, dua.kirim], ["Normal", { dari: "Waspada", ke: "Normal" }, true]);
+  const balik = nilaiPeredam({ keadaan: satu.keadaan, nilaiMm: 40, ambang: KOLAM, sekarangMs: 0, kebijakan: pol });
+  cek("pulih: Waspada lagi membatalkan calon", [balik.keadaan.tingkat, balik.keadaan.tingkatCalon, balik.keadaan.hitungCalon], ["Waspada", null, 0]);
+  const s: KeadaanPrisma = { ...keadaanAwal(), tingkat: "Siaga" };
+  const turunW = nilaiPeredam({ keadaan: s, nilaiMm: 50, ambang: KOLAM, sekarangMs: 0, kebijakan: pol });
+  cek("Siaga ke Waspada tidak ditunda", turunW.keadaan.tingkat, "Waspada");
+  const naik = nilaiPeredam({ keadaan: keadaanAwal(), nilaiMm: 40, ambang: KOLAM, sekarangMs: 0, kebijakan: pol });
+  cek("naik tidak ikut ditunda konfirmasiPulih", naik.keadaan.tingkat, "Waspada");
+  cek("bawaan konfirmasiPulih = 1", KEBIJAKAN_BAWAAN.konfirmasiPulih, 1);
+}
+
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

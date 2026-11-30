@@ -20,6 +20,7 @@ import {
   susunTeks,
   susunTeksWa,
   tingkatTerburuk,
+  denganTautan,
   tujuanGrup,
   tujuanWhatsapp,
   type RingkasanSiklus,
@@ -391,16 +392,39 @@ cek(
   cek("Pulih: EWS + Geotek", p({ pulih: [{ idPrisma: "P4", dari: "Waspada", ke: "Normal", nilaiMm: 10 }] }), [
     { nama: "tingkat", grup: ["ews", "geotek"] },
   ]);
-  cek("prisma hilang saja: Geotek + Teknis", p({ hilang }), [{ nama: "prisma hilang", grup: ["geotek", "teknis"] }]);
+  cek("prisma hilang saja: Geotek + Teknis", p({ hilang }), [{ nama: "keterbacaan prisma", grup: ["geotek", "teknis"] }]);
   cek("naik + hilang: dua pesan", p({ naik: [naikW], hilang }), [
     { nama: "tingkat", grup: ["ews", "geotek"] },
-    { nama: "prisma hilang", grup: ["geotek", "teknis"] },
+    { nama: "keterbacaan prisma", grup: ["geotek", "teknis"] },
   ]);
   const dua = pesanWaSiklus(ringkasan({ naik: [naikW], hilang, keteranganSirene: "Sirene EWS: Waspada" }));
   cek("pesan tingkat tanpa baris prisma hilang", dua[0].teks.includes("gagal ditembak"), false);
   cek("pesan tingkat membawa keterangan sirene", dua[0].teks.includes("Sirene EWS: Waspada"), true);
   cek("pesan prisma hilang membawa baris gagal", dua[1].teks.includes("Prisma P6 gagal ditembak (3 siklus beruntun)."), true);
   cek("pesan prisma hilang tanpa keterangan sirene dan tanpa tingkat", [dua[1].teks.includes("Sirene"), dua[1].teks.includes("Normal → ")], [false, false]);
+
+  // Terbaca lagi: satu pesan ke Geotek + Teknis, digabung dengan yang hilang.
+  const kembali = [{ idPrisma: "P6", siklus: 5 }];
+  cek("terbaca lagi saja: Geotek + Teknis", p({ kembali }), [{ nama: "keterbacaan prisma", grup: ["geotek", "teknis"] }]);
+  const tl = pesanWaSiklus(ringkasan({ kembali, namaPrisma: { P6: "DF7" } }))[0].teks.split("\n");
+  cek("terbaca lagi: penanda", tl[0], "*[Prisma terbaca lagi] Bendungan Uji — siklus 2026-09-15 08:30:00*");
+  cek("terbaca lagi: baris", tl.includes("Prisma DF7 (P6) terbaca lagi sesudah 5 siklus gagal ditembak."), true);
+  cek("terbaca lagi: subjek", subjekPeringatan(ringkasan({ kembali })), "[Prisma terbaca lagi] Bendungan Uji — Prisma P6 terbaca lagi");
+  const naikDanKembali = pesanWaSiklus(ringkasan({ naik: [naikW], kembali }));
+  cek("naik + terbaca lagi: pesan tingkat tanpa baris terbaca lagi", naikDanKembali[0].teks.includes("terbaca lagi"), false);
+}
+
+// Tautan dashboard di akhir pesan WhatsApp.
+{
+  bersihkanEnv();
+  cek("tanpa DASHBOARD_URL: tanpa tautan", denganTautan("isi"), "isi");
+  process.env.DASHBOARD_URL = "https://demo-adr.monitoring4system.com/";
+  const t = "isi\n\nDashboard: https://demo-adr.monitoring4system.com/beranda";
+  cek("dengan DASHBOARD_URL", denganTautan("isi\n"), t);
+  cek("tidak ditempel dua kali", denganTautan(t), t);
+  process.env.DASHBOARD_URL = "demo-adr.monitoring4system.com";
+  cek("bukan http(s): diabaikan", denganTautan("isi"), "isi");
+  bersihkanEnv();
 }
 
 // ── Fan-out ─────────────────────────────────────────────────────────────────

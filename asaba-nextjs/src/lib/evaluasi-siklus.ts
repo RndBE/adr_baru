@@ -312,6 +312,8 @@ export async function evaluasiSiklus(opsi: {
     const naik: BarisPerubahan[] = [];
     const pulih: BarisPerubahan[] = [];
     const hilang: Array<{ idPrisma: string; siklus: number }> = [];
+    // Prisma yang sudah dilaporkan hilang dan siklus ini terbaca lagi.
+    const kembali: Array<{ idPrisma: string; siklus: number }> = [];
     // Keadaan SETIAP prisma terdaftar, terbaca maupun tidak. `hilang` tetap
     // eskalasi yang dilaporkan sekali; daftar ini potret siklusnya. Sebelum ada
     // daftar ini pesan hanya menghitung — "4 prisma lain tidak berubah tingkat" —
@@ -374,6 +376,14 @@ export async function evaluasiSiklus(opsi: {
         continue;
       }
 
+      // ── Terbaca lagi ──────────────────────────────────────────────────────
+      //
+      // Prisma yang sudah dilaporkan hilang (BATAS_GAGAL_BERUNTUN) dikabarkan
+      // sekali saat terbaca lagi — dokumen pembagian grup WhatsApp: "satu pesan
+      // saat mulai, satu saat terbaca lagi". gagal_beruntun dinolkan di bawah.
+      const gagalLalu = Number(baris?.gagal_beruntun ?? 0);
+      if (gagalLalu >= BATAS_GAGAL_BERUNTUN) kembali.push({ idPrisma, siklus: gagalLalu });
+
       // ── Toleransi akurasi RTS ─────────────────────────────────────────────
       //
       // Ambang prisma ini = ambang site + toleransi dari akurasi alat dan jarak
@@ -413,6 +423,9 @@ export async function evaluasiSiklus(opsi: {
         ambang: ambangPrisma,
         sekarangMs,
         bolehNaik: pemicu.bolehNaik,
+        // Pulih ke Normal menunggu N running Normal beruntun, N sama dengan
+        // konfirmasi naik Waspada (konfirmasi_sesi site).
+        kebijakan: { konfirmasiPulih: cfg.konfirmasiSesi },
       });
       // Tingkat yang DIAKUI, bukan yang barusan terukur — sama dengan yang
       // dipakai memutuskan pesan, supaya daftar dan judulnya tidak bercerita beda.
@@ -496,7 +509,7 @@ export async function evaluasiSiklus(opsi: {
     });
     await sinkronEws(site, cfg.idLoggerEws, tingkatNow);
 
-    if (naik.length === 0 && pulih.length === 0 && hilang.length === 0) {
+    if (naik.length === 0 && pulih.length === 0 && hilang.length === 0 && kembali.length === 0) {
       if (dicatat.length > 0) {
         await simpanRiwayat(site, idLog, sekarangMs, dicatat, false, "didiamkan peredam");
       }
@@ -506,7 +519,7 @@ export async function evaluasiSiklus(opsi: {
     const ringkasan: RingkasanSiklus = {
       namaSite: cfg.nama,
       waktu: waktuDb,
-      naik, pulih, hilang,
+      naik, pulih, hilang, kembali,
       // Daftar di pesan urut nomor slot (P1, P2, …, P10) — urutan tembak —
       // bukan urutan teks yang menaruh P10 sesudah P1.
       semua: [...semua].sort(
@@ -534,7 +547,7 @@ export async function evaluasiSiklus(opsi: {
 
     console.log(
       `${tag} ${site} siklus ${idLog}: ${naik.length} naik, ${pulih.length} pulih, ` +
-        `${hilang.length} hilang, ` +
+        `${hilang.length} hilang, ${kembali.length} terbaca lagi, ` +
         `${semua.filter((p) => p.nilaiMm === null).length} tak terbaca, ` +
         `kirim=${hasilKirim.ok ? "ok" : "gagal"}` +
         `${hasilKirim.galat ? ` (${hasilKirim.galat})` : ""}`

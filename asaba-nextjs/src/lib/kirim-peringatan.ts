@@ -57,6 +57,8 @@ export interface RingkasanSiklus {
   pulih: BarisPerubahan[];
   /** Prisma yang gagal ditembak beberapa siklus beruntun — eskalasi, dilaporkan sekali. */
   hilang: Array<{ idPrisma: string; siklus: number }>;
+  /** Prisma yang sudah dilaporkan hilang dan siklus ini terbaca lagi; `siklus` = lama gagalnya. */
+  kembali?: Array<{ idPrisma: string; siklus: number }>;
   /**
    * Keadaan SELURUH prisma terdaftar pada siklus ini — tingkat dan angkanya.
    *
@@ -153,6 +155,9 @@ export function susunTeks(r: RingkasanSiklus): string {
 
   for (const h of r.hilang) {
     baris.push(`Prisma ${label(h.idPrisma)} gagal ditembak (${h.siklus} siklus beruntun).`);
+  }
+  for (const k of r.kembali ?? []) {
+    baris.push(`Prisma ${label(k.idPrisma)} terbaca lagi sesudah ${k.siklus} siklus gagal ditembak.`);
   }
 
   // Bukan hiasan: penerima perlu tahu angka itu diukur terhadap apa, terutama
@@ -308,6 +313,12 @@ export function subjekPeringatan(r: RingkasanSiklus): string {
     const apa = n === 1 ? `Prisma ${labelDi(r, r.hilang[0].idPrisma)}` : `${n} prisma`;
     return `[Prisma hilang] ${r.namaSite} — ${apa} gagal ditembak`;
   }
+  const kembali = r.kembali ?? [];
+  if (kembali.length > 0) {
+    const n = kembali.length;
+    const apa = n === 1 ? `Prisma ${labelDi(r, kembali[0].idPrisma)}` : `${n} prisma`;
+    return `[Prisma terbaca lagi] ${r.namaSite} — ${apa} terbaca lagi`;
+  }
   return `${r.namaSite} — siklus ${r.waktu}`;
 }
 
@@ -415,6 +426,9 @@ export function susunHtml(r: RingkasanSiklus): string {
   const catatan: string[] = [];
   for (const h of r.hilang) {
     catatan.push(`Prisma ${esc(labelDi(r, h.idPrisma))} gagal ditembak (${h.siklus} siklus beruntun).`);
+  }
+  for (const k of r.kembali ?? []) {
+    catatan.push(`Prisma ${esc(labelDi(r, k.idPrisma))} terbaca lagi sesudah ${k.siklus} siklus gagal ditembak.`);
   }
   if (r.keteranganSirene) {
     catatan.push(esc(r.keteranganSirene));
@@ -708,12 +722,12 @@ export function pesanWaSiklus(r: RingkasanSiklus): Array<{ nama: string; grup: r
     hasil.push({
       nama: "tingkat",
       grup: tingkatTerburuk(r) === "Awas" ? GRUP_SEMUA : GRUP_TINDAK_LANJUT,
-      teks: susunTeksWa(r.hilang.length > 0 ? { ...r, hilang: [] } : r),
+      teks: susunTeksWa({ ...r, hilang: [], kembali: [] }),
     });
   }
-  if (r.hilang.length > 0) {
+  if (r.hilang.length > 0 || (r.kembali?.length ?? 0) > 0) {
     hasil.push({
-      nama: "prisma hilang",
+      nama: "keterbacaan prisma",
       grup: GRUP_GEOTEK_TEKNIS,
       teks: susunTeksWa({ ...r, naik: [], pulih: [], keteranganSirene: null }),
     });
@@ -734,7 +748,15 @@ export function susunTeksWa(r: RingkasanSiklus): string {
   const terburuk = tingkatTerburuk(r);
   // Pesan prisma hilang kini berdiri sendiri (pesanWaSiklus) dan masuk grup
   // Geotek/Teknis: diberi penanda juga supaya terbaca dari daftar chat.
-  const tanda = terburuk ?? (r.pulih.length > 0 ? "Pulih" : r.hilang.length > 0 ? "Prisma hilang" : null);
+  const tanda =
+    terburuk ??
+    (r.pulih.length > 0
+      ? "Pulih"
+      : r.hilang.length > 0
+        ? "Prisma hilang"
+        : (r.kembali?.length ?? 0) > 0
+          ? "Prisma terbaca lagi"
+          : null);
   const isi = susunTeks(r);
   const [pertama, ...sisa] = isi.split("\n");
   return [`*${tanda ? `[${tanda}] ` : ""}${pertama}*`, ...sisa].join("\n");
@@ -794,6 +816,22 @@ async function kirimSatuWa(
 }
 
 /**
+ * Tautan dashboard di akhir setiap pesan WhatsApp — dokumen pembagian grup
+ * WhatsApp: "[JENIS] Site · waktu, isi singkat, lalu tautan dashboard".
+ * Alamatnya dari env DASHBOARD_URL (mis. https://demo-adr.monitoring4system.com);
+ * kosong = pesan dikirim tanpa tautan.
+ */
+export function tautanDashboard(): string | null {
+  const dasar = (process.env.DASHBOARD_URL || "").trim().replace(/\/+$/, "");
+  return /^https?:\/\//.test(dasar) ? `${dasar}/beranda` : null;
+}
+
+export function denganTautan(teks: string): string {
+  const tautan = tautanDashboard();
+  return tautan && !teks.includes(tautan) ? `${teks.trimEnd()}\n\nDashboard: ${tautan}` : teks;
+}
+
+/**
  * Pesan siklus ke WhatsApp, satu pesan per grup tujuan (pesanWaSiklus).
  *
  * Hasilnya hasil pesan PERTAMA — pesan tingkat bila ada. Itulah yang dicatat
@@ -845,7 +883,8 @@ export async function kirimTeksWhatsapp(
   // giliran membuat tenggat 15 detik terkalikan jumlah penerima di dalam
   // after(). Jumlahnya segelintir — ini daftar piket, bukan pengiriman massal
   // yang diperingatkan dokumentasi servernya.
-  const hasil = await Promise.all(tujuan.map((c) => kirimSatuWa(url, key, sesi, c, teks)));
+  const isi = denganTautan(teks);
+  const hasil = await Promise.all(tujuan.map((c) => kirimSatuWa(url, key, sesi, c, isi)));
 
   const gagal = hasil.filter((h) => !h.ok);
   if (gagal.length === 0) return { ok: true };
