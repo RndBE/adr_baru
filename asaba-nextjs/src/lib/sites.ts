@@ -25,6 +25,13 @@ import {
   PENGINGAT_SIAGA_BAWAAN,
   SIAGA_AWAS_LANGSUNG_BAWAAN,
 } from "@/lib/aturan-pemberitahuan";
+import {
+  BATAS_BATERAI_BAWAAN,
+  JAM_LAPORAN_HARIAN_BAWAAN,
+  JAM_RINGKASAN_GEOTEK_BAWAAN,
+  KABAR_GAGAL_SIKLUS_BAWAAN,
+  bacaDaftarJam,
+} from "@/lib/laporan-wa";
 
 // ─── Tipe ───────────────────────────────────────────────────────────────────
 
@@ -137,6 +144,14 @@ export interface SiteConfig {
   pengingat: { awasMenit: number; siagaMenit: number };
   /** Pemantauan terganggu sesudah N menit tanpa data; null = mati. */
   gangguanMenit: number | null;
+  /** Pesan tembakan gagal per running ke grup Teknis — lihat @/lib/laporan-wa. */
+  kabarGagalSiklus: boolean;
+  /** Jam ringkasan geotek, mis. ["06:00", "18:00"]; kosong = mati. */
+  jamRingkasanGeotek: string[];
+  /** Jam kesehatan alat + ringkasan harian; kosong = mati. */
+  jamLaporanHarian: string[];
+  /** Baterai logger di bawah ini disebut di ringkasan harian, volt. */
+  batasBateraiV: number;
   terkalibrasi: boolean;
   /** True bila koordinat/ambang site ini masih nilai contoh, bukan hasil survei. */
   dataDummy: boolean;
@@ -180,6 +195,10 @@ export function fallbackSite(slug: string): SiteConfig {
     siagaAwasLangsung: SIAGA_AWAS_LANGSUNG_BAWAAN,
     pengingat: { awasMenit: PENGINGAT_AWAS_BAWAAN, siagaMenit: PENGINGAT_SIAGA_BAWAAN },
     gangguanMenit: null,
+    kabarGagalSiklus: KABAR_GAGAL_SIKLUS_BAWAAN,
+    jamRingkasanGeotek: bacaDaftarJam(JAM_RINGKASAN_GEOTEK_BAWAAN),
+    jamLaporanHarian: bacaDaftarJam(JAM_LAPORAN_HARIAN_BAWAAN),
+    batasBateraiV: BATAS_BATERAI_BAWAAN,
     terkalibrasi: false,
     dataDummy: false,
     aktif: true,
@@ -248,6 +267,10 @@ type SiteRow = {
   pengingat_awas_menit?: number;
   pengingat_siaga_menit?: number;
   gangguan_menit?: number | null;
+  kabar_gagal_siklus?: boolean;
+  jam_ringkasan_geotek?: string;
+  jam_laporan_harian?: string;
+  batas_baterai_v?: unknown;
   terkalibrasi: boolean;
   data_dummy: boolean;
   aktif: boolean;
@@ -371,6 +394,12 @@ export function toSiteConfig(row: SiteRow): SiteConfig {
       siagaMenit: row.pengingat_siaga_menit ?? PENGINGAT_SIAGA_BAWAAN,
     },
     gangguanMenit: row.gangguan_menit && row.gangguan_menit > 0 ? row.gangguan_menit : null,
+    kabarGagalSiklus: row.kabar_gagal_siklus ?? KABAR_GAGAL_SIKLUS_BAWAAN,
+    jamRingkasanGeotek: bacaDaftarJam(row.jam_ringkasan_geotek ?? JAM_RINGKASAN_GEOTEK_BAWAAN),
+    jamLaporanHarian: bacaDaftarJam(row.jam_laporan_harian ?? JAM_LAPORAN_HARIAN_BAWAAN),
+    batasBateraiV: Number.isFinite(Number(row.batas_baterai_v)) && row.batas_baterai_v !== null && row.batas_baterai_v !== undefined
+      ? Number(row.batas_baterai_v)
+      : BATAS_BATERAI_BAWAAN,
     terkalibrasi: row.terkalibrasi,
     dataDummy: row.data_dummy,
     aktif: row.aktif,

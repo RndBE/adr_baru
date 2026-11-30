@@ -26,6 +26,12 @@ import {
   PENGINGAT_SIAGA_BAWAAN,
   SIAGA_AWAS_LANGSUNG_BAWAAN,
 } from "@/lib/aturan-pemberitahuan";
+import {
+  BATAS_BATERAI_BAWAAN,
+  JAM_LAPORAN_HARIAN_BAWAAN,
+  JAM_RINGKASAN_GEOTEK_BAWAAN,
+  KABAR_GAGAL_SIKLUS_BAWAAN,
+} from "@/lib/laporan-wa";
 
 /** Form memakai string untuk semua field angka supaya input bisa dikosongkan.
  *  String kosong dikirim apa adanya dan diterjemahkan jadi null oleh API. */
@@ -48,6 +54,10 @@ const KOSONG: FormState = {
   pengingat_awas_menit: String(PENGINGAT_AWAS_BAWAAN),
   pengingat_siaga_menit: String(PENGINGAT_SIAGA_BAWAAN),
   gangguan_menit: "",
+  kabar_gagal_siklus: KABAR_GAGAL_SIKLUS_BAWAAN,
+  jam_ringkasan_geotek: JAM_RINGKASAN_GEOTEK_BAWAAN,
+  jam_laporan_harian: JAM_LAPORAN_HARIAN_BAWAAN,
+  batas_baterai_v: String(BATAS_BATERAI_BAWAAN),
   rts_e: "", rts_n: "", rts_z: "",
   utm_zone: "50", utm_north: true,
   map_lat: "", map_lng: "", map_zoom: "16",
@@ -81,6 +91,10 @@ function toForm(row: SiteRow): FormState {
     pengingat_awas_menit: String(row.pengingat_awas_menit ?? PENGINGAT_AWAS_BAWAAN),
     pengingat_siaga_menit: String(row.pengingat_siaga_menit ?? PENGINGAT_SIAGA_BAWAAN),
     gangguan_menit: row.gangguan_menit ? String(row.gangguan_menit) : "",
+    kabar_gagal_siklus: row.kabar_gagal_siklus ?? KABAR_GAGAL_SIKLUS_BAWAAN,
+    jam_ringkasan_geotek: row.jam_ringkasan_geotek ?? JAM_RINGKASAN_GEOTEK_BAWAAN,
+    jam_laporan_harian: row.jam_laporan_harian ?? JAM_LAPORAN_HARIAN_BAWAAN,
+    batas_baterai_v: String(row.batas_baterai_v ?? BATAS_BATERAI_BAWAAN),
     rts_e: s(row.rts_e), rts_n: s(row.rts_n), rts_z: s(row.rts_z),
     utm_zone: s(row.utm_zone), utm_north: row.utm_north,
     map_lat: s(row.map_lat), map_lng: s(row.map_lng), map_zoom: s(row.map_zoom),
@@ -484,13 +498,26 @@ export function TabSite() {
 
             <Seksi
               judul="Pemberitahuan WhatsApp"
-              hint="Pengingat dikirim ke grup EWS selama alarm belum dikonfirmasi; Waspada tidak diulang. Pemantauan terganggu dikirim ke grup EWS, Geotek, dan Teknis bila logger site ini tidak mengirim data selama N menit, lalu satu pesan lagi saat data kembali."
+              hint="Pengingat dikirim ke grup EWS selama alarm belum dikonfirmasi; Waspada tidak diulang. Pemantauan terganggu dikirim ke grup EWS, Geotek, dan Teknis bila logger site ini tidak mengirim data selama N menit, lalu satu pesan lagi saat data kembali. Pada jam yang diisi: ringkasan geotek ke grup Geotek, kesehatan alat ke grup Teknis, dan ringkasan harian ke grup Office."
             >
               <div className="grid grid-cols-3 gap-3">
                 <F label="Pengingat Awas (menit)" hint={`0 = mati; ${PENGINGAT_MIN}–${PENGINGAT_MAKS}`}><Input type="number" min={0} max={PENGINGAT_MAKS} value={form.pengingat_awas_menit as string} onChange={(e) => set("pengingat_awas_menit", e.target.value)} /></F>
                 <F label="Pengingat Siaga (menit)" hint={`0 = mati; ${PENGINGAT_MIN}–${PENGINGAT_MAKS}`}><Input type="number" min={0} max={PENGINGAT_MAKS} value={form.pengingat_siaga_menit as string} onChange={(e) => set("pengingat_siaga_menit", e.target.value)} /></F>
                 <F label="Pemantauan terganggu (menit)" hint={`kosong = mati; ${GANGGUAN_MIN}–${GANGGUAN_MAKS}`}><Input type="number" min={0} max={GANGGUAN_MAKS} value={form.gangguan_menit as string} onChange={(e) => set("gangguan_menit", e.target.value)} placeholder={String(GANGGUAN_MENIT_BAWAAN)} /></F>
               </div>
+              <div className="grid grid-cols-3 gap-3">
+                <F label="Ringkasan geotek (jam)" hint="mis. 06:00,18:00; kosong = mati"><Input value={form.jam_ringkasan_geotek as string} onChange={(e) => set("jam_ringkasan_geotek", e.target.value)} placeholder={JAM_RINGKASAN_GEOTEK_BAWAAN} className="font-mono" /></F>
+                <F label="Kesehatan alat + harian (jam)" hint="mis. 07:00; kosong = mati"><Input value={form.jam_laporan_harian as string} onChange={(e) => set("jam_laporan_harian", e.target.value)} placeholder={JAM_LAPORAN_HARIAN_BAWAAN} className="font-mono" /></F>
+                <F label="Baterai rendah di bawah (V)" hint="disebut di ringkasan harian"><Input type="number" step="0.1" value={form.batas_baterai_v as string} onChange={(e) => set("batas_baterai_v", e.target.value)} /></F>
+              </div>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={form.kabar_gagal_siklus === true}
+                  onChange={(e) => set("kabar_gagal_siklus", e.target.checked)}
+                />
+                Kirim tembakan gagal tiap running ke grup Teknis
+              </label>
             </Seksi>
 
             <Seksi judul="Koordinat Referensi RTS (UTM)" hint="Kosongkan bila belum disurvei">

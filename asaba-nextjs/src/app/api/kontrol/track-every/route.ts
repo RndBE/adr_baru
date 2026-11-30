@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { publishMqtt, topikPerintah } from "@/lib/mqtt";
 import { getLoggerForSite } from "@/lib/sites";
+import { jadwalkanKabarSetelan } from "@/lib/laporan-wa-server";
 import { validasiTrackEvery, validasiTrackRest, validasiModeJadwal } from "@/lib/protokol-rts";
 
 /**
@@ -125,6 +126,14 @@ export async function POST(request: NextRequest) {
           console.error("[POST /api/kontrol/track-every] gagal mencatat mode jadwal", error);
         }
       }
+    }
+
+    if (mqttSent) {
+      await jadwalkanKabarSetelan(site, [
+        pakaiMode && mode === "istirahat"
+          ? `Jadwal RTS: running ${Number(menit)} menit lalu istirahat ${Number(istirahat)} menit`
+          : `Jadwal RTS: running tiap ${Number(menit)} menit`,
+      ]);
     }
 
     return NextResponse.json({

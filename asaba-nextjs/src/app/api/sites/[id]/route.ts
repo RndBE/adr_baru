@@ -1,4 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { namaOperator } from "@/lib/api-kejadian";
+import { bedaSetelanSite } from "@/lib/laporan-wa";
+import { kabarkanSetelan } from "@/lib/laporan-wa-server";
 import { prisma } from "@/lib/prisma";
 import { invalidateSiteCache } from "@/lib/sites";
 import { normalizeBody, validate } from "@/lib/site-validation";
@@ -47,6 +50,10 @@ export async function PUT(
       "pengingat_awas_menit",
       "pengingat_siaga_menit",
       "gangguan_menit",
+      "kabar_gagal_siklus",
+      "jam_ringkasan_geotek",
+      "jam_laporan_harian",
+      "batas_baterai_v",
     ] as const) {
       if (!(k in body)) body[k] = lama[k];
     }
@@ -103,6 +110,15 @@ export async function PUT(
 
     const updated = await prisma.site.update({ where: { id: idNum }, data });
     invalidateSiteCache();
+
+    // Perubahan setelan dikabarkan ke grup Geotek + Teknis (laporan-wa.ts):
+    // ambang, aturan alarm, jadwal laporan, logger. Nama pengubah dibaca
+    // sekarang, selagi sesi permintaannya masih ada.
+    const apa = bedaSetelanSite(lama as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+    if (apa.length > 0) {
+      const oleh = await namaOperator();
+      after(() => kabarkanSetelan(updated.slug, apa, oleh));
+    }
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     console.error("[PUT /api/sites/[id]]", error);

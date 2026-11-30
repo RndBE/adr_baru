@@ -686,6 +686,13 @@ model Site {
   pengingat_awas_menit  Int     @default(15)
   pengingat_siaga_menit Int     @default(30)
   gangguan_menit        Int?
+  /// Pesan WhatsApp tahap 3 (migrasi 034, src/lib/laporan-wa.ts): tembakan
+  /// gagal per running ke Teknis; jam ringkasan geotek dan laporan harian
+  /// ("HH:MM,HH:MM", kosong = mati); batas baterai rendah.
+  kabar_gagal_siklus    Boolean @default(true)
+  jam_ringkasan_geotek  String  @default("06:00,18:00") @db.VarChar(40)
+  jam_laporan_harian    String  @default("07:00") @db.VarChar(40)
+  batas_baterai_v       Decimal @default(11.8) @db.Decimal(4, 1)
 
   /// Dihitung otomatis oleh API: true bila rts_* dan map_* sudah terisi.
   terkalibrasi Boolean @default(false)
@@ -850,6 +857,19 @@ model RingkasanJam {
 /// Prisma dinonaktifkan sementara dari website (migrasi 032): tetap ditembak
 /// RTS, tetapi diabaikan penilaian siklus selama [mulai, sampai) atau sampai
 /// diakhiri. Lihat src/lib/prisma-nonaktif.ts.
+/// Laporan WhatsApp terjadwal yang sudah diproses (migrasi 034, src/lib/laporan-wa-server.ts).
+model LaporanWa {
+  id      Int      @id @default(autoincrement())
+  site    String   @db.VarChar(50)
+  jenis   String   @db.VarChar(20)
+  periode DateTime @db.DateTime(0)
+  hasil   String   @default("diproses") @db.VarChar(255)
+  dibuat  DateTime @db.DateTime(0)
+
+  @@unique([site, jenis, periode], map: "laporan_wa_site_jenis_periode")
+  @@map("laporan_wa")
+}
+
 /// Logger site tidak mengirim data (migrasi 033, src/lib/aturan-pemberitahuan.ts).
 model GangguanPemantauan {
   id            Int       @id @default(autoincrement())

@@ -56,6 +56,11 @@ export interface SiteRow {
   pengingat_awas_menit?: number;
   pengingat_siaga_menit?: number;
   gangguan_menit?: number | null;
+  /** Pesan WhatsApp tahap 3 — lihat @/lib/laporan-wa. */
+  kabar_gagal_siklus?: boolean;
+  jam_ringkasan_geotek?: string;
+  jam_laporan_harian?: string;
+  batas_baterai_v?: number | string;
   /** Bunyi alarm dimatikan otomatis jam malam — lihat @/lib/aturan-senyap-malam. */
   senyap_malam?: boolean;
   senyap_malam_mulai?: string;

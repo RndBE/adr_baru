@@ -38,16 +38,18 @@ import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
 import { getSite } from "@/lib/sites";
 import { type AmbangSite, type StatusLabel, indeksStatus, statusPergeseran } from "@/lib/ambang";
 import { tingkatSite } from "@/lib/ews";
-import { catatKejadian, sinkronEws } from "@/lib/kejadian-alarm";
+import { catatKejadian, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { prismaPuncak } from "@/lib/aturan-kejadian";
 import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type KeadaanPrisma } from "@/lib/peredam";
 import { naikLangsung, pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
-import { petaNamaPrisma } from "@/lib/label-prisma";
+import { labelPrisma, petaNamaPrisma } from "@/lib/label-prisma";
+import { teksTembakanGagal } from "@/lib/laporan-wa";
 import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
 import { teksSingkatNonaktif } from "@/lib/aturan-prisma-nonaktif";
 import { nomorSlot } from "@/lib/step-record";
 import {
   kirimPeringatan,
+  kirimTeksWhatsapp,
   type BarisPerubahan,
   type BarisPrisma,
   type RingkasanSiklus,
@@ -193,6 +195,9 @@ export async function evaluasiSiklus(opsi: {
   const tag = "[peringatan]";
   const kunci = `${site}|${idLog}`;
   let pegangKunci = false;
+  // Pesan tembakan gagal (grup Teknis) dikirim PALING AKHIR, sesudah pesan
+  // alarm, sirene, dan kejadian: ia hanya kabar teknis.
+  let kabarGagal: (() => Promise<void>) | null = null;
 
   try {
     if (!site || !idLog) return;
@@ -320,6 +325,8 @@ export async function evaluasiSiklus(opsi: {
     // yang menyatakan sesuatu tidak terjadi tanpa memberi tahu prisma mana,
     // sedang di tingkat apa, dan bergeser berapa.
     const semua: BarisPrisma[] = [];
+    // Prisma yang gagal ditembak di running ini (tidak termasuk yang nonaktif).
+    const gagalIni: Array<{ idPrisma: string; beruntun: number }> = [];
     // Ambang Waspada tiap prisma (plus toleransi alat) untuk aturan "bergeser lagi
     // sesudah konfirmasi"; hanya prisma yang terbaca siklus ini.
     const batasGeser = new Map<string, number>();
@@ -361,6 +368,7 @@ export async function evaluasiSiklus(opsi: {
       if (mmSekarang === null) {
         semua.push({ idPrisma, tingkat: lama.tingkat, nilaiMm: null });
         const beruntun = Number(baris?.gagal_beruntun ?? 0) + 1;
+        gagalIni.push({ idPrisma, beruntun });
         if (beruntun === BATAS_GAGAL_BERUNTUN) {
           hilang.push({ idPrisma, siklus: beruntun });
         }
@@ -480,6 +488,27 @@ export async function evaluasiSiklus(opsi: {
     // kejadian aktif, dan kejadian yang baru pulih harus sudah tertutup sebelum
     // perintah Aman dihitung.
     // Prisma nonaktif tidak ikut menentukan tingkat site, sirene, dan kejadian.
+    // ── Tembakan gagal per running (grup Teknis, laporan-wa.ts) ──────────────
+    if (gagalIni.length > 0 && cfg.kabarGagalSiklus) {
+      const namaGagal = petaNamaPrisma(prismaSite);
+      kabarGagal = async () => {
+        try {
+          const sesi = await prisma.logKontrol.findUnique({ where: { id_log: idLog }, select: { datetime: true } });
+          const teks = teksTembakanGagal({
+            namaSite: cfg.nama,
+            waktu: teksWaktuDb(sesi?.datetime ?? null) ?? waktuDb,
+            gagal: gagalIni.map((g) => ({ label: labelPrisma(g.idPrisma, namaGagal[g.idPrisma]), beruntun: g.beruntun })),
+            jumlahPrisma: semua.filter((p) => !p.nonaktif).length,
+          });
+          if (!teks) return;
+          const h = await kirimTeksWhatsapp(site, teks, "teknis", { cadanganEws: false });
+          console.log(`${tag} ${site} siklus ${idLog}: tembakan gagal ${gagalIni.length} prisma — teknis=${h.ok ? "ok" : h.galat}`);
+        } catch (e) {
+          console.error(`${tag} ${site}: pesan tembakan gagal (diabaikan):`, e instanceof Error ? e.message : e);
+        }
+      };
+    }
+
     const dinilai = semua.filter((p) => !p.nonaktif);
     const tingkatNow = tingkatSite(dinilai.map((p) => p.tingkat));
     const puncak = prismaPuncak(dinilai);
@@ -559,6 +588,7 @@ export async function evaluasiSiklus(opsi: {
     console.error(`${tag} gagal (diabaikan):`, e instanceof Error ? e.message : e);
   } finally {
     if (pegangKunci) sedangDinilai.delete(kunci);
+    if (kabarGagal) await kabarGagal();
   }
 }
 

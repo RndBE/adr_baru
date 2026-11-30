@@ -18,6 +18,8 @@ export interface BacaanRunning {
   tingkat: StatusLabel | null;
   /** Ambang Waspada prisma ini (ambang site + toleransi), mm. */
   batasWaspadaMm: number;
+  /** Acuan yang dipakai: "R0", atau jam tembakan acuan baru (pembaruan arah bidik). */
+  acuan?: string;
 }
 
 export interface RekapPrisma {

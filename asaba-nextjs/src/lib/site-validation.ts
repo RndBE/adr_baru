@@ -18,12 +18,30 @@ import {
   validasiGangguan,
   validasiPengingat,
 } from "@/lib/aturan-pemberitahuan";
+import {
+  BATAS_BATERAI_BAWAAN,
+  JAM_LAPORAN_HARIAN_BAWAAN,
+  JAM_RINGKASAN_GEOTEK_BAWAAN,
+  KABAR_GAGAL_SIKLUS_BAWAAN,
+  bacaDaftarJam,
+  validasiDaftarJam,
+} from "@/lib/laporan-wa";
 
 /** Angka opsional: "" dan null → null, sisanya divalidasi sebagai angka. */
 function optNum(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Daftar jam "HH:MM,HH:MM" yang dirapikan (urut, tanpa ganda). Isian yang
+ * salah dibiarkan apa adanya supaya validate() menolaknya, bukan dibuang diam-diam.
+ */
+function rapikanJam(v: unknown, bawaan: string): string {
+  if (v === undefined) return bawaan;
+  const mentah = String(v ?? "").trim();
+  return validasiDaftarJam(mentah, "") ? mentah : bacaDaftarJam(mentah).join(",");
 }
 
 /** Angka wajib dengan nilai default bila kosong. */
@@ -101,6 +119,12 @@ export function normalizeBody(body: Record<string, unknown>) {
     pengingat_awas_menit: reqNum(body.pengingat_awas_menit, PENGINGAT_AWAS_BAWAAN),
     pengingat_siaga_menit: reqNum(body.pengingat_siaga_menit, PENGINGAT_SIAGA_BAWAAN),
     gangguan_menit: optNum(body.gangguan_menit) || null,
+    // Pesan WhatsApp tahap 3 — lihat @/lib/laporan-wa.
+    kabar_gagal_siklus:
+      body.kabar_gagal_siklus === undefined ? KABAR_GAGAL_SIKLUS_BAWAAN : Boolean(body.kabar_gagal_siklus),
+    jam_ringkasan_geotek: rapikanJam(body.jam_ringkasan_geotek, JAM_RINGKASAN_GEOTEK_BAWAAN),
+    jam_laporan_harian: rapikanJam(body.jam_laporan_harian, JAM_LAPORAN_HARIAN_BAWAAN),
+    batas_baterai_v: reqNum(body.batas_baterai_v, BATAS_BATERAI_BAWAAN),
 
     rotasi_deg: optNum(body.rotasi_deg),
     pivot_e: optNum(body.pivot_e),
@@ -154,6 +178,11 @@ export function validate(d: SitePayload): string | null {
   if (errPengingat) return errPengingat;
   const errGangguan = validasiGangguan(d.gangguan_menit);
   if (errGangguan) return errGangguan;
+  const errJam =
+    validasiDaftarJam(d.jam_ringkasan_geotek, "Jam ringkasan geotek") ??
+    validasiDaftarJam(d.jam_laporan_harian, "Jam laporan harian");
+  if (errJam) return errJam;
+  if (!(d.batas_baterai_v >= 5 && d.batas_baterai_v <= 30)) return "Batas baterai harus 5–30 V";
 
   if (d.utm_zone < 1 || d.utm_zone > 60) return "Zona UTM harus antara 1 dan 60";
   if (d.map_lat !== null && (d.map_lat < -90 || d.map_lat > 90))

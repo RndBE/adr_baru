@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { NAMA_HARI } from "@/lib/jadwal-running";
+import { jadwalkanKabarSetelan } from "@/lib/laporan-wa-server";
 
 function createScheduleId() {
   return Date.now().toString().slice(-11);
@@ -56,6 +58,13 @@ export async function POST(request: NextRequest) {
         },
       });
     }
+
+    // Perubahan jadwal running dikabarkan ke grup Geotek + Teknis
+    // (laporan-wa.ts). scheduling_task tidak menyimpan site; site aktif pertama.
+    const siteAktif = await prisma.site.findFirst({ where: { aktif: true }, orderBy: { urutan: "asc" }, select: { slug: true } });
+    await jadwalkanKabarSetelan(siteAktif?.slug, [
+      `Jadwal running "${data.nama}" ${id ? "diubah" : "ditambahkan"}: ${NAMA_HARI[data.days] ?? `hari ${data.days}`} ${data.time}, ${data.status === 1 ? "aktif" : "nonaktif"}`,
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error) {

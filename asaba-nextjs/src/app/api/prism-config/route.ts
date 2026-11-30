@@ -4,6 +4,8 @@ import { publishMqtt, topikPerintah } from "@/lib/mqtt";
 import { getLoggerForSite } from "@/lib/sites";
 import { catatStepRecord, kirimStepRecord } from "@/lib/step-record-db";
 import { formatModeCari, uraiModeCari, validasiModeCari } from "@/lib/protokol-rts";
+import { labelPrisma } from "@/lib/label-prisma";
+import { jadwalkanKabarSetelan } from "@/lib/laporan-wa-server";
 
 /**
  * Tiga parameter yang selalu dibuat untuk setiap prisma baru.
@@ -238,6 +240,11 @@ export async function POST(request: NextRequest) {
     };
     const mqttSent = await publishMqtt(topic, mqttPayload);
 
+    // Perubahan target dikabarkan ke grup Geotek + Teknis (laporan-wa.ts).
+    await jadwalkanKabarSetelan(site, [
+      `Target ${labelPrisma(`P${slot_id}`, nama_prisma)} ditambahkan${target_height ? ` (tinggi target ${target_height} m)` : ""}`,
+    ]);
+
     return NextResponse.json({
       success: true,
       message: "Prisma berhasil diset, menunggu respon perangkat...",
@@ -341,6 +348,9 @@ export async function PUT(request: NextRequest) {
     // Fire-and-forget: kirim recordTarget, browser MQTT akan tangkap response
     const mqttSent = await publishMqtt(topic, mqttPayload);
     console.log("[PUT prism-config] recordTarget sent, waiting for browser MQTT to catch response");
+    await jadwalkanKabarSetelan(site, [
+      `Target ${labelPrisma(`P${slot_id}`, nama_prisma)} diperbarui dan direkam ulang${target_height ? ` (tinggi target ${target_height} m)` : ""}`,
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -390,6 +400,9 @@ export async function DELETE(request: NextRequest) {
     }
 
     const id_prisma = `P${slot_id}`;
+    const namaLama = (
+      await prisma.prismaTarget.findFirst({ where: { site, id_prisma }, select: { nama_prisma: true } })
+    )?.nama_prisma;
 
     // Penghapusan dan stepRecord baru ditulis dalam SATU transaksi: kalau
     // config_adr gagal diperbarui, prismanya juga tidak terhapus, sehingga
@@ -404,6 +417,7 @@ export async function DELETE(request: NextRequest) {
     // Perintah ke perangkat DI LUAR transaksi: tidak bisa di-rollback, jadi
     // baru dikirim setelah barisnya benar-benar terhapus.
     const stepRecord = await kirimStepRecord(site, catatan, kirimLogger);
+    await jadwalkanKabarSetelan(site, [`Target ${labelPrisma(id_prisma, namaLama)} dihapus`]);
 
     return NextResponse.json({
       success: true,

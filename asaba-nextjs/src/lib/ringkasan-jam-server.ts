@@ -93,19 +93,27 @@ export async function jalankanRingkasanJam(sekarang: Date = sekarangDb()): Promi
   return hasil;
 }
 
-export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: string): Promise<HasilRingkasanJam> {
-  const kosong = (galat?: string): HasilRingkasanJam => ({
-    site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: 0, jumlahPrisma: 0, galat,
-  });
+/** Satu running dalam rentang: bacaan tiap prisma yang dinilai (nonaktif dibuang). */
+export interface RunningRentang {
+  idLog: string;
+  waktu: string;
+  bacaan: BacaanRunning[];
+}
 
+/**
+ * Bacaan seluruh running site dalam [mulai, akhir), dengan aturan hitung yang
+ * sama dengan evaluasi-siklus.ts. Dipakai ringkasan per jam dan laporan
+ * terjadwal (laporan-wa-server.ts). Null bila site belum punya sesi R0.
+ */
+export async function bacaRunningRentang(site: string, mulai: string, akhir: string) {
   const cfg = await getSite(site);
-  const r0 = await prisma.logKontrol.findFirst({ where: { site, r0: 1 }, select: { id_log: true } });
-  if (!r0) return kosong("tidak ada sesi R0");
+  const r0 = await prisma.logKontrol.findFirst({ where: { site, r0: 1 }, select: { id_log: true, datetime: true } });
+  if (!r0) return null;
 
   const [sesi, prismaSite, barisR0] = await Promise.all([
     prisma.$queryRaw<Array<{ id_log: string; waktu: string }>>`
       SELECT id_log, DATE_FORMAT(datetime, '%Y-%m-%d %H:%i:%s') AS waktu FROM log_kontrol
-      WHERE site = ${site} AND datetime >= ${jamMulai} AND datetime < ${jamAkhir}
+      WHERE site = ${site} AND datetime >= ${mulai} AND datetime < ${akhir}
       ORDER BY datetime ASC
     `,
     prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
@@ -116,7 +124,6 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
       FROM rts WHERE id_kontrol = ${r0.id_log} ORDER BY id ASC
     `,
   ]);
-  if (sesi.length === 0 || prismaSite.length === 0) return kosong();
 
   const urutan = prismaSite
     .map((p) => p.id_prisma)
@@ -131,9 +138,9 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   const batasTakWajar = batasTakWajarMm(ambang);
 
   // Prisma yang dinonaktifkan sementara pada waktu running itu tidak dihitung.
-  const daftarNonaktif = await bacaNonaktif(site, jamMulai, jamAkhir);
+  const daftarNonaktif = await bacaNonaktif(site, mulai, akhir);
 
-  const running: BacaanRunning[][] = [];
+  const running: RunningRentang[] = [];
   for (const { id_log: idLog, waktu: waktuSesi } of sesi) {
     const nonaktifSesi = nonaktifPada(daftarNonaktif, waktuSesi);
     const [baris, acuanBaru] = await Promise.all([
@@ -148,10 +155,13 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
     for (const b of baris) if (b.sensor1 && b.sensor1 !== "0") sekarang.set(b.sensor1, b);
     if (sekarang.size === 0) continue;
 
-    running.push(
-      urutan.filter((idPrisma) => !nonaktifSesi.has(idPrisma)).map((idPrisma) => {
+    running.push({
+      idLog,
+      waktu: waktuSesi,
+      bacaan: urutan.filter((idPrisma) => !nonaktifSesi.has(idPrisma)).map((idPrisma) => {
         const ini = sekarang.get(idPrisma);
-        const acuan = acuanBaru.get(idPrisma)?.baris ?? acuanR0.get(idPrisma);
+        const baru = acuanBaru.get(idPrisma);
+        const acuan = baru?.baris ?? acuanR0.get(idPrisma);
         const jarakM = nfloat(ini?.sensor7) || nfloat(acuan?.sensor7);
         const ambangPrisma = ambangDenganToleransi(ambang, toleransiMm(jarakM, cfg.akurasiRts));
         const mentah = pergeseranMm(ini, acuan, cfg.rotation);
@@ -161,10 +171,24 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
           mm,
           tingkat: mm === null ? null : statusPergeseran(mm, ambangPrisma),
           batasWaspadaMm: ambangPrisma.geser.normalMax,
+          acuan: baru ? `baru ${baru.waktuTembakan}` : "R0",
         };
-      })
-    );
+      }),
+    });
   }
+  return { cfg, r0, urutan, nama, running };
+}
+
+export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: string): Promise<HasilRingkasanJam> {
+  const kosong = (galat?: string): HasilRingkasanJam => ({
+    site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: 0, jumlahPrisma: 0, galat,
+  });
+
+  const data = await bacaRunningRentang(site, jamMulai, jamAkhir);
+  if (!data) return kosong("tidak ada sesi R0");
+  const { cfg, urutan, nama } = data;
+  if (urutan.length === 0) return kosong();
+  const running: BacaanRunning[][] = data.running.map((r) => r.bacaan);
   if (running.length === 0) return kosong();
 
   // Prisma yang nonaktif sepanjang jam tidak muncul sama sekali (bukan "tidak terbaca").
