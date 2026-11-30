@@ -28,12 +28,18 @@ import type { PrismaAlarm } from "@/lib/alarm-ambang";
 import { DialogRekamArah } from "@/components/kejadian-alarm/dialog-rekam-arah";
 import { REKAM_ARAH_AKTIF } from "@/lib/rekam-arah";
 import { useSession } from "next-auth/react";
-import { LEVEL_GEOTECH } from "@/lib/akses-level";
+import { LEVEL_GEOTECH, LEVEL_VIEWER } from "@/lib/akses-level";
 
 /** Akun geotech menangani alarm dengan login pribadinya, tanpa kode akses (akses-level.ts). */
 export function usePerluKode(): boolean {
   const { data } = useSession();
   return (data?.user as { role?: string } | undefined)?.role !== LEVEL_GEOTECH;
+}
+
+/** Akun viewer hanya melihat: tombol yang mengubah sesuatu disembunyikan (akses-level.ts). */
+export function useHanyaLihat(): boolean {
+  const { data } = useSession();
+  return (data?.user as { role?: string } | undefined)?.role === LEVEL_VIEWER;
 }
 
 /**

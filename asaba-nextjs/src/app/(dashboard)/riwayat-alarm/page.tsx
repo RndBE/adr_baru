@@ -83,7 +83,7 @@ function IsiRiwayat() {
 
   // Modal dan dialognya dipasang sekali oleh provider alarm, yang juga menyegarkan
   // daftar ini (dan banner) sesudah konfirmasi atau verifikasi tersimpan.
-  const { bukaKonfirmasi, bukaVerifikasi } = useDialogKejadian();
+  const { bukaKonfirmasi, bukaVerifikasi, hanyaLihat } = useDialogKejadian();
 
   const ganti = (kunciParam: string, nilai: string) => {
     const baru = new URLSearchParams(params.toString());
@@ -138,6 +138,7 @@ function IsiRiwayat() {
         <p className="ml-auto text-xs text-(--ink-3)">
           {daftar.length} kejadian · {jumlah.benar} benar · {jumlah.palsu} palsu
         </p>
+        {!hanyaLihat && (
         <button
           type="button"
           onClick={() => setUjiBuka(true)}
@@ -146,6 +147,7 @@ function IsiRiwayat() {
           <Siren className="size-4" />
           Uji EWS
         </button>
+        )}
       </div>
       {ujiBuka && <DialogUjiEws onClose={() => setUjiBuka(false)} />}
 
@@ -247,7 +249,11 @@ function IsiRiwayat() {
                     {k.catatan ?? ""}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                    {st === "perlu-konfirmasi" ? (
+                    {hanyaLihat ? (
+                      <span className="text-xs text-(--ink-3)">
+                        {st === "perlu-konfirmasi" ? "Belum dikonfirmasi" : k.hasil ? `Terverifikasi ${k.hasil}` : "Menunggu verifikasi"}
+                      </span>
+                    ) : st === "perlu-konfirmasi" ? (
                       <button
                         type="button"
                         onClick={() => bukaKonfirmasi(k)}

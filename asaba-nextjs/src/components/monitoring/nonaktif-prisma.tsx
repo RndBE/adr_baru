@@ -12,7 +12,7 @@ import {
   TOMBOL_SEKUNDER,
   TOMBOL_UTAMA,
 } from "@/components/monitoring/modal-shell";
-import { InputKodeAkses, usePerluKode } from "@/components/kejadian-alarm/dialog-kejadian";
+import { InputKodeAkses, useHanyaLihat, usePerluKode } from "@/components/kejadian-alarm/dialog-kejadian";
 import { fmtWaktuPendek } from "@/lib/aturan-kejadian";
 import { ALASAN_MAKS, akhirNonaktif, type Nonaktif } from "@/lib/aturan-prisma-nonaktif";
 
@@ -49,6 +49,9 @@ export function NonaktifPrisma({ site, idPrisma, label }: { site: string; idPris
   });
   const aktif = data?.data?.aktif ?? null;
   const [buka, setBuka] = useState<"nonaktif" | "aktifkan" | null>(null);
+  // Akun viewer hanya melihat keterangan nonaktifnya, tanpa tombol (akses-level.ts).
+  const hanyaLihat = useHanyaLihat();
+  if (hanyaLihat && !aktif) return null;
 
   return (
     <>
@@ -65,9 +68,11 @@ export function NonaktifPrisma({ site, idPrisma, label }: { site: string; idPris
               sirene, atau pesan.
             </span>
           </p>
-          <button type="button" onClick={() => setBuka("aktifkan")} className={cn(TOMBOL_SEKUNDER, "h-9 text-[12.5px]")}>
-            <CirclePlay className="size-4" /> Aktifkan sekarang
-          </button>
+          {!hanyaLihat && (
+            <button type="button" onClick={() => setBuka("aktifkan")} className={cn(TOMBOL_SEKUNDER, "h-9 text-[12.5px]")}>
+              <CirclePlay className="size-4" /> Aktifkan sekarang
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex justify-end">

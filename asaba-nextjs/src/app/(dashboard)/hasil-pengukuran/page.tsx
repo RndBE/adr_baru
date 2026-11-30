@@ -48,6 +48,7 @@ import {
   namaBerkasExcelRentang,
 } from "@/lib/excel-hasil-pengukuran";
 import { UnduhExcelMenu } from "@/components/monitoring/unduh-excel-menu";
+import { useHanyaLihat } from "@/components/kejadian-alarm/dialog-kejadian";
 import { fmtTanggalPendek, stempelDb } from "@/components/monitoring/rentang-waktu";
 
 /** Picu unduhan berkas yang dibuat di peramban. */
@@ -112,6 +113,8 @@ function HasilPengukuranContent() {
   const [kolom, setKolom] = useState<ColumnVisibility>(KOLOM_LENGKAP);
   const [halaman, setHalaman] = useState(1);
   const [r0Open, setR0Open] = useState(false);
+  // Akun viewer tidak mengganti acuan R0 (akses-level.ts).
+  const hanyaLihat = useHanyaLihat();
   const [pilihan, setPilihan] = useState<string | null>(searchParams.get("log"));
   const [mengunduh, setMengunduh] = useState(false);
   const [unduhError, setUnduhError] = useState("");
@@ -411,14 +414,16 @@ function HasilPengukuranContent() {
                   Kontrol ADR untuk perangkat yang sama. */}
               Logger {isConnected ? "terhubung" : "terputus"}
             </span>
-            <button
-              type="button"
-              onClick={() => setR0Open(true)}
-              className={cn(tombol, "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
-            >
-              <Ruler className="size-4" />
-              Acuan R0
-            </button>
+            {!hanyaLihat && (
+              <button
+                type="button"
+                onClick={() => setR0Open(true)}
+                className={cn(tombol, "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
+              >
+                <Ruler className="size-4" />
+                Acuan R0
+              </button>
+            )}
           </div>
         </div>
 

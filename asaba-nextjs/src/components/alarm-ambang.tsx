@@ -46,6 +46,7 @@ import {
   DialogVerifikasi,
   ModalAlarm,
   PemberitahuanEwsGagal,
+  useHanyaLihat,
 } from "@/components/kejadian-alarm/dialog-kejadian";
 import {
   bukaKunciSuara,
@@ -136,6 +137,8 @@ interface NilaiAlarm {
   /** Buka modal alarm (konfirmasi) / dialog verifikasi untuk satu kejadian. */
   bukaKonfirmasi: (k: KejadianRingkas) => void;
   bukaVerifikasi: (k: KejadianRingkas) => void;
+  /** Akun viewer: tidak ada modal konfirmasi, tombol tindakan disembunyikan. */
+  hanyaLihat: boolean;
   /** Prisma yang membuat bunyi sekarang (belum didengar). */
   baru: PrismaAlarm[];
   suaraAktif: boolean;
@@ -258,11 +261,15 @@ export function AlarmAmbangProvider({ children }: { children: React.ReactNode })
   // yang sudah pulih tidak ada artinya, jadi dialognya hilang sendiri.
   const kDialog = dialog ? (kejadian.find((x) => x.id === dialog.k.id) ?? dialog.k) : null;
   const dialogHidup = dialog !== null && kDialog !== null && !(dialog.jenis === "konfirmasi" && kDialog.pulih !== null);
-  const tampil: { jenis: "konfirmasi" | "verifikasi"; k: KejadianRingkas; otomatis: boolean } | null = dialogHidup
-    ? { jenis: dialog!.jenis, k: kDialog!, otomatis: false }
-    : kandidatModal
-      ? { jenis: "konfirmasi", k: kandidatModal, otomatis: true }
-      : null;
+  // Akun viewer hanya melihat: modal konfirmasi tidak muncul, dialog tidak dibuka.
+  const hanyaLihat = useHanyaLihat();
+  const tampil: { jenis: "konfirmasi" | "verifikasi"; k: KejadianRingkas; otomatis: boolean } | null = hanyaLihat
+    ? null
+    : dialogHidup
+      ? { jenis: dialog!.jenis, k: kDialog!, otomatis: false }
+      : kandidatModal
+        ? { jenis: "konfirmasi", k: kandidatModal, otomatis: true }
+        : null;
 
   const tutupModal = (k: KejadianRingkas) => {
     const agora = Date.now();
@@ -322,6 +329,7 @@ export function AlarmAmbangProvider({ children }: { children: React.ReactNode })
     muatUlang,
     bukaKonfirmasi,
     bukaVerifikasi,
+    hanyaLihat,
     baru,
     suaraAktif,
     aturSuaraAktif,
@@ -371,8 +379,8 @@ function useAlarm(): NilaiAlarm {
 
 /** Untuk halaman lain (Riwayat Alarm) yang perlu membuka modal konfirmasi atau dialog verifikasi. */
 export function useDialogKejadian() {
-  const { bukaKonfirmasi, bukaVerifikasi } = useAlarm();
-  return { bukaKonfirmasi, bukaVerifikasi };
+  const { bukaKonfirmasi, bukaVerifikasi, hanyaLihat } = useAlarm();
+  return { bukaKonfirmasi, bukaVerifikasi, hanyaLihat };
 }
 
 // ─── Tampilan ───────────────────────────────────────────────────────────────
@@ -496,12 +504,24 @@ function AksiKejadian({
   k,
   bukaKonfirmasi,
   bukaVerifikasi,
+  hanyaLihat,
 }: {
   k: KejadianRingkas;
   bukaKonfirmasi: (k: KejadianRingkas) => void;
   bukaVerifikasi: (k: KejadianRingkas) => void;
+  hanyaLihat: boolean;
 }) {
   const status = statusKejadian(k);
+  if (hanyaLihat && status === "perlu-konfirmasi") {
+    return <span className="whitespace-nowrap text-xs font-semibold text-[#d03b3b]">Belum dikonfirmasi</span>;
+  }
+  if (hanyaLihat && status === "disenyapkan") {
+    return (
+      <span className="whitespace-nowrap text-xs text-[#4f5374]">
+        Dikonfirmasi {k.dikonfirmasiOleh} {fmtWaktuPendek(k.dikonfirmasi)} · menunggu verifikasi
+      </span>
+    );
+  }
   if (status === "perlu-konfirmasi") {
     return (
       <button
@@ -631,6 +651,7 @@ export function BannerAlarm() {
     kejadian,
     bukaKonfirmasi,
     bukaVerifikasi,
+    hanyaLihat,
     suaraAktif,
     bunyi,
     tes,
@@ -727,7 +748,7 @@ export function BannerAlarm() {
                     >
                       Lihat
                     </Link>
-                    {k && <AksiKejadian k={k} bukaKonfirmasi={bukaKonfirmasi} bukaVerifikasi={bukaVerifikasi} />}
+                    {k && <AksiKejadian k={k} bukaKonfirmasi={bukaKonfirmasi} bukaVerifikasi={bukaVerifikasi} hanyaLihat={hanyaLihat} />}
                     {k && k.dibungkam && !k.dikonfirmasi && (
                       <span className="whitespace-nowrap text-xs text-[#4f5374]">
                         Bunyi dimatikan otomatis {fmtWaktuPendek(k.dibungkam)} — belum dikonfirmasi
@@ -780,14 +801,16 @@ export function BannerAlarm() {
                 <span className="whitespace-nowrap text-xs text-[#4f5374]">
                   {fmtWaktuPendek(k.mulai)}, pulih {fmtWaktuPendek(k.pulih)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => bukaVerifikasi(k)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[#303481]/40 bg-white px-2.5 py-1 text-xs font-semibold text-[#303481] hover:bg-[#303481]/5"
-                >
-                  <ClipboardCheck className="h-3.5 w-3.5" />
-                  Verifikasi
-                </button>
+                {!hanyaLihat && (
+                  <button
+                    type="button"
+                    onClick={() => bukaVerifikasi(k)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[#303481]/40 bg-white px-2.5 py-1 text-xs font-semibold text-[#303481] hover:bg-[#303481]/5"
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                    Verifikasi
+                  </button>
+                )}
               </span>
             ))}
             {menunggu.length > 3 && (

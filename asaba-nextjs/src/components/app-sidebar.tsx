@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { LencanaMenuAlarm } from "@/components/alarm-ambang";
-import { LEVEL_GEOTECH, halamanTerlarangGeotech } from "@/lib/akses-level";
+import { halamanTerlarangGeotech, levelTerbatas } from "@/lib/akses-level";
 
 type SidebarIconProps = {
   className?: string;
@@ -235,9 +235,9 @@ const navGroups: { label: string; items: NavItem[] }[] = [
 export function AppSidebar() {
   const pathname = usePathname();
   const { data: sesi } = useSession();
-  // Akun geotech tidak melihat menu kontrol RTS dan master data (akses-level.ts).
-  const geotech = (sesi?.user as { role?: string } | undefined)?.role === LEVEL_GEOTECH;
-  const grupTampil = geotech
+  // Akun geotech dan viewer tidak melihat menu kontrol RTS dan master data (akses-level.ts).
+  const terbatas = levelTerbatas((sesi?.user as { role?: string } | undefined)?.role);
+  const grupTampil = terbatas
     ? navGroups
         .map((g) => ({ ...g, items: g.items.filter((i) => !halamanTerlarangGeotech(i.href)) }))
         .filter((g) => g.items.length > 0)

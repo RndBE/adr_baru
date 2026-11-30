@@ -3,7 +3,7 @@
  * Jalankan: npx tsx src/lib/akses-level.test.ts
  */
 import assert from "node:assert/strict";
-import { geotechDitolak, halamanTerlarangGeotech } from "./akses-level";
+import { aksesDitolak, geotechDitolak, halamanTerlarangGeotech, levelTerbatas } from "./akses-level";
 
 // Tangani alarm: boleh.
 for (const a of ["konfirmasi", "verifikasi", "arah-bidik"]) {
@@ -38,5 +38,34 @@ for (const p of ["/kontrol-adr", "/prism-config", "/power-rts", "/master-data", 
   assert.equal(halamanTerlarangGeotech(p), true, p);
 }
 assert.equal(halamanTerlarangGeotech("/master-data-lain"), false);
+
+
+// ── Level viewer: hanya lihat (30 Nov 2026) ──
+{
+  const v = (p: string, m = "GET") => aksesDitolak("viewer", p, m);
+  for (const p of ["/beranda", "/hasil-pengukuran", "/analisa-gabungan", "/riwayat-alarm", "/visualisasi-3d"]) {
+    assert.equal(v(p), false, `viewer boleh membuka ${p}`);
+  }
+  for (const p of ["/kontrol-adr", "/prism-config", "/power-rts", "/master-data", "/pengaturan"]) {
+    assert.equal(v(p), true, `viewer tidak membuka ${p}`);
+  }
+  assert.equal(v("/api/deformasi"), false, "baca data boleh");
+  assert.equal(v("/api/alarm-ambang"), false);
+  assert.equal(v("/api/export-excel", "POST"), false, "unduh Excel boleh");
+  assert.equal(v("/api/auth/signout", "POST"), false, "keluar tetap bisa");
+  for (const p of ["/api/kejadian-alarm/4/konfirmasi", "/api/kejadian-alarm/4/verifikasi", "/api/kejadian-alarm/4/arah-bidik", "/api/prisma-nonaktif", "/api/ews-uji", "/api/log-kontrol", "/api/kontrol/start", "/api/sites/1", "/api/notifikasi"]) {
+    assert.equal(v(p, "POST"), true, `viewer tidak boleh POST ${p}`);
+  }
+  assert.equal(v("/api/prisma-nonaktif", "DELETE"), true);
+  assert.equal(v("/api/users"), true, "data akun tidak dibaca");
+  assert.equal(v("/api/kode-akses"), true);
+  // Geotech tetap seperti sebelumnya; admin/operator tidak dibatasi.
+  assert.equal(aksesDitolak("geotech", "/api/kejadian-alarm/4/konfirmasi", "POST"), false);
+  assert.equal(aksesDitolak("admin", "/api/kontrol/start", "POST"), false);
+  assert.equal(aksesDitolak("operator", "/kontrol-adr", "GET"), false);
+  assert.equal(levelTerbatas("viewer"), true);
+  assert.equal(levelTerbatas("geotech"), true);
+  assert.equal(levelTerbatas("admin"), false);
+}
 
 console.log("akses-level.test.ts: semua lolos");

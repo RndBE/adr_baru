@@ -22,7 +22,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { tokenDariHeader, verifikasiTokenMobile } from "@/lib/mobile-auth";
-import { LEVEL_GEOTECH, geotechDitolak } from "@/lib/akses-level";
+import { LEVEL_VIEWER, aksesDitolak } from "@/lib/akses-level";
 
 /**
  * Jalur yang WAJIB tetap terbuka.
@@ -96,10 +96,17 @@ export async function proxy(request: NextRequest) {
 
   if (token) {
     // Akun geotech: lihat semua, tangani alarm, tapi tidak mengontrol RTS.
-    if (token.role === LEVEL_GEOTECH && geotechDitolak(pathname, request.method)) {
+    // Akun viewer: hanya lihat (akses-level.ts).
+    if (aksesDitolak(token.role, pathname, request.method)) {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json(
-          { success: false, error: "Akun geotech tidak boleh menjalankan ini." },
+          {
+            success: false,
+            error:
+              token.role === LEVEL_VIEWER
+                ? "Akun ini hanya untuk melihat."
+                : "Akun geotech tidak boleh menjalankan ini.",
+          },
           { status: 403, headers: { "Cache-Control": "no-store" } }
         );
       }
