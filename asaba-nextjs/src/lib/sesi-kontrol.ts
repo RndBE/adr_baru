@@ -172,6 +172,27 @@ export function pilihSiteSesi(
 export type AsalSesi = "operator" | "logger" | "jadwal";
 
 /**
+ * Paket yang tiba SESUDAH paket yang jamnya lebih baru — terlambat di jalan.
+ *
+ * Laporan menit bisa tiba terlambat: 30 Nov 2026 laporan 13:01:00 (sensor16 0,
+ * dibuat sebelum running mulai) baru masuk sesudah tembakan P1 13:01:26. Dibaca
+ * sebagai keadaan TERKINI, ia jadi "running berhenti", sesinya dinilai dengan 1
+ * prisma (9 lainnya dikabarkan gagal), dan P2 membuka sesi kedua. Hal yang sama
+ * terjadi 09:51. Paket seperti ini tetap disimpan di riwayat, tetapi tidak
+ * dipakai menentukan awal/akhir running dan tidak menimpa temp_rts.
+ *
+ * Hanya selisih sampai BATAS_TERLAMBAT_MS: jam logger yang mundur jauh (RTC
+ * di-reset) tidak boleh membuat semua paket berikutnya diabaikan selamanya.
+ */
+export const BATAS_TERLAMBAT_MS = 10 * 60_000;
+
+export function paketTerlambat(msPaket: number | null, msTerakhir: number | null): boolean {
+  if (msPaket === null || msTerakhir === null) return false;
+  const selisih = msTerakhir - msPaket;
+  return selisih > 0 && selisih <= BATAS_TERLAMBAT_MS;
+}
+
+/**
  * Tembakan ini membuka PUTARAN BARU walau sensor16 tidak pernah turun.
  *
  * Bila interval jadwal RTS tidak lebih panjang dari lama satu putaran, RTS

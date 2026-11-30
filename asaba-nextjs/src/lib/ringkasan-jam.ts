@@ -20,6 +20,8 @@ export interface BacaanRunning {
   batasWaspadaMm: number;
   /** Acuan yang dipakai: "R0", atau jam tembakan acuan baru (pembaruan arah bidik). */
   acuan?: string;
+  /** False = prisma ini tidak ditembak sama sekali di running itu (running terpotong). */
+  ditembak?: boolean;
 }
 
 export interface RekapPrisma {

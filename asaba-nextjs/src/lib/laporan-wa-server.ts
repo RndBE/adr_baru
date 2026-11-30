@@ -54,6 +54,8 @@ function persenBerhasil(running: readonly RunningRentang[]): number | null {
   let semua = 0;
   let sah = 0;
   for (const r of running) for (const b of r.bacaan) {
+    // Prisma yang tidak ditembak (running terpotong) bukan tembakan gagal.
+    if (b.ditembak === false) continue;
     semua++;
     if (b.mm !== null) sah++;
   }
@@ -89,7 +91,7 @@ export async function susunRingkasanGeotek(site: string, mulai: string, akhir: s
 
   const bacaanPrisma = (daftar: readonly RunningRentang[], id: string) =>
     daftar.flatMap((r) => {
-      const b = r.bacaan.find((x) => x.idPrisma === id);
+      const b = r.bacaan.find((x) => x.idPrisma === id && x.ditembak !== false);
       return b ? [{ waktu: r.waktu, ...b }] : [];
     });
   // Hanya bacaan terhadap acuan yang SAMA dengan bacaan terakhir: sesudah arah
@@ -117,7 +119,7 @@ export async function susunRingkasanGeotek(site: string, mulai: string, akhir: s
       batasWaspadaMm: (terakhir ?? milik[milik.length - 1])?.batasWaspadaMm ?? null,
       running: milik.length,
       // Prisma yang tidak pernah dinilai sepanjang rentang padahal ada running: nonaktif.
-      nonaktif: running.length > 0 && milik.length === 0,
+      nonaktif: running.length > 0 && !running.some((r) => r.bacaan.some((x) => x.idPrisma === id)),
     };
   });
 
@@ -190,7 +192,7 @@ export async function susunLaporanHarian(site: string, mulai: string, akhir: str
   const nama = data?.nama ?? new Map<string, string | null>();
 
   const berhasil = (data?.urutan ?? []).map((id) => {
-    const milik = running.flatMap((r) => r.bacaan.filter((b) => b.idPrisma === id));
+    const milik = running.flatMap((r) => r.bacaan.filter((b) => b.idPrisma === id && b.ditembak !== false));
     return {
       label: labelPrisma(id, nama.get(id)),
       persen: milik.length === 0 ? null : (100 * milik.filter((b) => b.mm !== null).length) / milik.length,

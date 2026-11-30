@@ -172,6 +172,7 @@ export async function bacaRunningRentang(site: string, mulai: string, akhir: str
           tingkat: mm === null ? null : statusPergeseran(mm, ambangPrisma),
           batasWaspadaMm: ambangPrisma.geser.normalMax,
           acuan: baru ? `baru ${baru.waktuTembakan}` : "R0",
+          ditembak: ini !== undefined,
         };
       }),
     });

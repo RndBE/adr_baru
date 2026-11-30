@@ -361,6 +361,22 @@ export async function evaluasiSiklus(opsi: {
         continue;
       }
 
+      // ── Belum ditembak di sesi ini ────────────────────────────────────────
+      //
+      // Tidak ada satu baris pun prisma ini di sesi — running terpotong atau
+      // sesinya terpecah (paket terlambat, 30 Nov 2026 09:51 dan 13:01). Itu
+      // bukan gagal ditembak: hitungan gagal beruntun tidak bertambah, calon
+      // dan tingkat tidak disentuh, dan tidak masuk pesan tembakan gagal.
+      if (mmSekarang === null && !sekarang.has(idPrisma)) {
+        semua.push({ idPrisma, tingkat: lama.tingkat, nilaiMm: null });
+        await prisma.statusPrisma.upsert({
+          where: { site_id_prisma: { site, id_prisma: idPrisma } },
+          create: { site, id_prisma: idPrisma, tingkat: lama.tingkat, siklus_terakhir: idLog, gagal_beruntun: 0 },
+          update: { siklus_terakhir: idLog },
+        });
+        continue;
+      }
+
       // ── Bacaan tidak sah: gagal ditembak, tak wajar, atau acuannya belum ada ─
       //
       // Tingkatnya TIDAK diubah dan calon TIDAK dimajukan — prisma yang tidak

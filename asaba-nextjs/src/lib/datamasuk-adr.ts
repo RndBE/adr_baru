@@ -17,7 +17,7 @@ import { getSite, offsetLogger } from "@/lib/sites";
 import { bacaSudut, sudutKosong, perbaikiTembakan, tulisKoordinat } from "@/lib/koreksi-azimut";
 import { jenisKiriman, pilihSudut } from "@/lib/kiriman-adr";
 import { buatSesiKontrol, sesiTerakhirLogger, sesiUntukSiklus } from "@/lib/log-kontrol";
-import { awalSiklus, langkahKontrol, putaranBaru } from "@/lib/sesi-kontrol";
+import { awalSiklus, langkahKontrol, paketTerlambat, putaranBaru } from "@/lib/sesi-kontrol";
 import { evaluasiBilaSesiLengkap, evaluasiSiklus } from "@/lib/evaluasi-siklus";
 import { sensorBerisiTeksObjek } from "@/lib/payload-sensor";
 
@@ -168,9 +168,20 @@ export async function prosesDataMasukAdr(
     // sesi lama yang sudah selesai — sesi 101109 dibuka 21-11-2025 dan masih
     // menerima baris bertanggal 26-08-2026. Di riwayat running tidak ada satu
     // pun sesi baru sejak 2025, padahal pengukurannya jalan terus.
-    const rtsSebelumnya = await prisma.$queryRaw<Array<{ sensor16: number | string | null }>>`
-      SELECT sensor16 FROM temp_rts WHERE code_logger = ${idAlat} LIMIT 1
+    const rtsSebelumnya = await prisma.$queryRaw<Array<{ sensor16: number | string | null; waktu: string | Date | null }>>`
+      SELECT sensor16, waktu FROM temp_rts WHERE code_logger = ${idAlat} LIMIT 1
     `;
+
+    // Paket yang jamnya lebih tua dari paket terakhir logger ini tiba terlambat:
+    // disimpan di rts, tetapi tidak menentukan awal/akhir running dan tidak
+    // menimpa temp_rts. Lihat paketTerlambat().
+    const terlambat = paketTerlambat(waktuMsLokal(waktu), waktuMsLokal(rtsSebelumnya[0]?.waktu));
+    if (terlambat) {
+      console.warn(
+        `[datamasuk/${sumber}] ${idAlat}: paket ${waktu} (sensor1 ${sensorData.sensor1}, sensor16 ${sensorData.sensor16}) ` +
+          `lebih tua dari paket terakhir — disimpan, tidak dipakai untuk awal/akhir running`
+      );
+    }
 
     // Payload yang TIDAK menyebut sensor16 tidak dipakai menyimpulkan apa pun.
     // buildSensorPayload mengisi medan float yang hilang dengan "0" supaya
@@ -179,7 +190,7 @@ export async function prosesDataMasukAdr(
     // sedang berjalan menjadi dua sesi begitu payload berikutnya menyebut 1
     // lagi. Keadaan sebelumnya dibiarkan berlaku sampai ada laporan sungguhan.
     const sensor16Dilaporkan =
-      payload.sensor16 !== undefined && payload.sensor16 !== "";
+      !terlambat && payload.sensor16 !== undefined && payload.sensor16 !== "";
     const siklusMulai =
       sensor16Dilaporkan && awalSiklus(sensorData.sensor16, rtsSebelumnya[0]?.sensor16);
 
@@ -376,9 +387,11 @@ export async function prosesDataMasukAdr(
     // UPDATE temp_rts: hapus baris lama lalu insert baru
     // - Tidak bergantung pada UNIQUE KEY di code_logger
     // - Menjamin hanya 1 baris per logger yang tersimpan
-    await prisma.$executeRaw`DELETE FROM temp_rts WHERE code_logger = ${idAlat}`;
-    const tempRtsInsert = buildInsertStatement("temp_rts", rtsPayload);
-    await prisma.$executeRawUnsafe(tempRtsInsert.sql, ...tempRtsInsert.values);
+    if (!terlambat) {
+      await prisma.$executeRaw`DELETE FROM temp_rts WHERE code_logger = ${idAlat}`;
+      const tempRtsInsert = buildInsertStatement("temp_rts", rtsPayload);
+      await prisma.$executeRawUnsafe(tempRtsInsert.sql, ...tempRtsInsert.values);
+    }
 
     // ── Sesi lengkap: nilai sekarang ────────────────────────────────────────
     //

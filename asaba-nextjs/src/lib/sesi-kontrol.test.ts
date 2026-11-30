@@ -7,7 +7,7 @@
  * adalah keadaan nyata yang memicu keluhan: sesi 101109 dibuka 21 November 2025
  * dan masih menampung baris pengukuran bertanggal 26 Agustus 2026.
  */
-import { awalSiklus, bolehAdopsiSesi, langkahKontrol, pilihSiteSesi, putaranBaru, BATAS_ADOPSI_SESI_MS, BATAS_MULAI_TERTUNDA_MS } from "./sesi-kontrol";
+import { awalSiklus, bolehAdopsiSesi, langkahKontrol, pilihSiteSesi, putaranBaru, paketTerlambat, BATAS_ADOPSI_SESI_MS, BATAS_MULAI_TERTUNDA_MS } from "./sesi-kontrol";
 
 let gagal = 0;
 function cek(judul: string, dapat: unknown, harus: unknown) {
@@ -100,6 +100,15 @@ cek("bsSlot: backsight penutup P10 sesudah P9 = bukan", putaranBaru("P10", P(9, 
 cek("bsSlot: P9 sesudah P10 penutup = putaran baru", putaranBaru("P9", P(9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), true);
 cek("slot bukan Pn = bukan", putaranBaru("BS1", ["BS1", "P2"]), false);
 cek("huruf kecil dan spasi tetap dikenali", putaranBaru(" p1", ["P1", "P2"]), true);
+
+// ── paketTerlambat ───────────────────────────────────────────────────────────
+// 30 Nov 2026 13:01: laporan menit 13:01:00 tiba sesudah P1 13:01:26.
+const ms = (w: string) => Date.parse(w.replace(" ", "T") + "Z");
+cek("laporan menit lebih tua 26 detik = terlambat", paketTerlambat(ms("2026-11-30 13:01:00"), ms("2026-11-30 13:01:26")), true);
+cek("paket lebih baru = bukan", paketTerlambat(ms("2026-11-30 13:02:00"), ms("2026-11-30 13:01:26")), false);
+cek("jam sama = bukan", paketTerlambat(ms("2026-11-30 13:01:26"), ms("2026-11-30 13:01:26")), false);
+cek("mundur > 10 menit (jam logger di-reset) = bukan", paketTerlambat(ms("2026-11-30 12:00:00"), ms("2026-11-30 13:01:26")), false);
+cek("tanpa paket sebelumnya = bukan", paketTerlambat(ms("2026-11-30 13:01:00"), null), false);
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);
