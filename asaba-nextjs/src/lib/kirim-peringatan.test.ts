@@ -175,11 +175,40 @@ cek(
     acuanR0: "LOG123",
     waktuAcuanR0: "2026-01-04",
   });
-  // Acuan R0 wajib ada di KEDUA kanal — penerima email tidak boleh dapat angka
-  // tanpa tahu angka itu diukur terhadap apa.
+  // Acuan R0 wajib ada di email dan Telegram — penerimanya tidak boleh dapat
+  // angka tanpa tahu angka itu diukur terhadap apa. WhatsApp dikecualikan sejak
+  // 30 November 2026 atas permintaan pengguna; keterangannya tetap tersimpan di
+  // dua kanal lain, jadi tidak ada yang benar-benar hilang.
   cek("teks menyebut acuan R0", susunTeks(r).includes("Acuan R0: sesi LOG123"), true);
   cek("HTML menyebut acuan R0", susunHtml(r).includes("Acuan R0: sesi LOG123"), true);
   cek("tanpa R0 per prisma tidak ada baris R0 sendiri", susunTeks(r).includes("R0 sendiri"), false);
+  cek("WhatsApp tidak menyebut acuan R0", susunTeksWa(r).includes("Acuan R0"), false);
+}
+
+{
+  // Ketiga baris kaki acuan hilang dari WhatsApp sekaligus, dan tidak ada sisa
+  // baris kosong di ujung pesan. Isi selebihnya harus utuh: yang dibuang cuma
+  // keterangan acuan, bukan kabar yang jadi alasan pesan ini dikirim.
+  const r = ringkasan({
+    hilang: [{ idPrisma: "P4", siklus: 3 }],
+    acuanR0: "LOG123",
+    waktuAcuanR0: "2026-01-04",
+    r0Prisma: [{ idPrisma: "P4", waktuSesi: "2026-11-30 08:01:12" }],
+    acuanPrisma: [{ idPrisma: "P4", waktuTembakan: "2026-11-29 16:42:00" }],
+    namaPrisma: { P4: "DF5" },
+  });
+  const wa = susunTeksWa(r);
+  cek("WhatsApp tanpa Acuan R0", wa.includes("Acuan R0"), false);
+  cek("WhatsApp tanpa R0 sendiri", wa.includes("R0 sendiri"), false);
+  cek("WhatsApp tanpa acuan baru", wa.includes("Acuan baru"), false);
+  cek("WhatsApp tetap memuat prisma hilang", wa.includes("gagal ditembak (3 siklus beruntun)"), true);
+  cek("WhatsApp tidak berekor baris kosong", wa, wa.trimEnd());
+  // Kanal lain tidak ikut berubah.
+  const surat = susunTeks(r);
+  cek("email tetap memuat Acuan R0", surat.includes("Acuan R0"), true);
+  cek("email tetap memuat R0 sendiri", surat.includes("R0 sendiri"), true);
+  cek("email tetap memuat acuan baru", surat.includes("Acuan baru"), true);
+  cek("HTML tetap memuat acuan baru", susunHtml(r).includes("Acuan baru"), true);
 }
 
 {
