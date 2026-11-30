@@ -72,6 +72,12 @@ export interface PengukuranRow {
     /** Bacaan acuan R0-nya sah. */
     acuan_sah?: boolean;
     /**
+     * Alat mengirim baris untuk prisma ini pada sesi ini. False berarti tidak
+     * ada kiriman sama sekali, jadi tidak ada pembacaan mentah yang bisa
+     * ditampilkan. Kosong pada respons lama: dianggap ada.
+     */
+    ada_kiriman?: boolean;
+    /**
      * Koordinat UTM MENTAH sebelum koreksi rotasi site. Dipakai halaman detail
      * prisma sebagai acuan untuk riwayat dari /api/analisa, yang juga mentah.
      */
