@@ -47,6 +47,12 @@ export interface PengukuranRow {
    * aturan-r0-prisma.ts) atau R0 site. Kosong pada respons lama.
    */
   acuan_r0?: { id_log: string | null; waktu: string | null; sendiri: boolean } | null;
+  /**
+   * Acuan baru dari Perbarui arah bidik yang berlaku untuk running ini (waktu =
+   * tembakan acuannya). Bila ada, pergeseran running ini diukur terhadapnya,
+   * bukan terhadap `acuan_r0`.
+   */
+  acuan_prisma?: { id_log: string; waktu: string } | null;
   temp_tembak?: {
     /** Pembacaan acuan R0. */
     E0?: number;

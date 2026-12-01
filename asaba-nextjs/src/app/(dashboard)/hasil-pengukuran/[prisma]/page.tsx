@@ -206,7 +206,11 @@ function DetailPrismaContent() {
   // seluruh riwayatnya: tanggalnya yang dipakai rentang bawaan dan hitungan
   // "pembacaan sebelum R0".
   const r0Sendiri = row?.acuan_r0?.sendiri ? row.acuan_r0 : null;
-  const waktuR0: string | Date | null = r0Sendiri?.waktu ?? r0Log?.datetime ?? null;
+  // Acuan baru dari Perbarui arah bidik (aturan-acuan.ts) mengalahkan keduanya
+  // untuk running sesudah tembakannya: angka running ini diukur terhadapnya.
+  const acuanArah = row?.acuan_prisma ?? null;
+  const waktuR0: string | Date | null = acuanArah?.waktu ?? r0Sendiri?.waktu ?? r0Log?.datetime ?? null;
+  const jenisAcuan = acuanArah ? "arah bidik diperbarui" : r0Sendiri ? "R0 sendiri" : null;
 
   // ── Turunan sesi ini ──
   const t = row?.temp_tembak;
@@ -433,7 +437,7 @@ function DetailPrismaContent() {
       ws.mergeCells("A1:F1");
       judul.getCell(1).font = { size: 13, bold: true };
       ws.addRow([
-        `Acuan R0: ${waktuR0 ? fmtDate(waktuR0) : "—"}${r0Sendiri ? " (R0 sendiri prisma ini)" : ""}. Pergeseran = jarak horizontal dari R0.`,
+        `Acuan: ${waktuR0 ? fmtDate(waktuR0) : "—"}${jenisAcuan ? ` (${jenisAcuan})` : " (R0 site)"}. Pergeseran = jarak horizontal dari acuan.`,
       ]);
       ws.mergeCells("A2:F2");
       ws.addRow([]);
@@ -641,12 +645,12 @@ function DetailPrismaContent() {
                       </dd>
                       <dt>Running</dt>
                       <dd className="font-mono tabular-nums text-(--ink)">{sesiTanggal ?? "…"}</dd>
-                      <dt>Acuan R0</dt>
+                      <dt>{acuanArah ? "Acuan" : "Acuan R0"}</dt>
                       <dd className="font-mono tabular-nums text-(--ink)">
                         {logsLoading
                           ? "…"
                           : waktuR0
-                            ? `${fmtDate(waktuR0)}${r0Sendiri ? " · R0 sendiri" : ""}`
+                            ? `${fmtDate(waktuR0)}${jenisAcuan ? ` · ${jenisAcuan}` : ""}`
                             : "belum ditetapkan"}
                       </dd>
                     </dl>

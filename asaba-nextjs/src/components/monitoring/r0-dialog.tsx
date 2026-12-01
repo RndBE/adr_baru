@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useR0Prisma } from "@/hooks/use-api";
+import { useR0Prisma, type R0PrismaInfo } from "@/hooks/use-api";
 import { labelPrisma } from "@/lib/label-prisma";
 import { fmtDate } from "./format";
 import type { LogKontrolRow } from "./derive";
@@ -101,12 +101,24 @@ export function R0Dialog({
   };
 
   const tandaSekarang = (idLog: string) => (idLog === acuanSekarang ? " · R0 sekarang" : "");
+
+  /**
+   * Acuan yang dipakai prisma ini untuk running sekarang: acuan arah bidik
+   * (berlaku sesudah tembakannya), lalu R0 sendiri, lalu R0 site.
+   */
+  const acuanBerlaku = (p: R0PrismaInfo): { teks: string; khusus: boolean } => {
+    if (p.acuan_arah) return { teks: `arah bidik · ${fmtDate(p.acuan_arah.waktu)}`, khusus: true };
+    if (p.r0) return { teks: `R0 sendiri · ${fmtDate(p.r0.waktu)}`, khusus: true };
+    return { teks: r0Log ? `R0 site · ${fmtDate(r0Log.datetime)}` : "R0 site", khusus: false };
+  };
   const opsiUntuk = useMemo(
     () => [
       { value: SEMUA, label: "Semua prisma (R0 site)" },
       ...daftarPrisma.map((p) => ({
         value: p.id_prisma,
-        label: `${labelPrisma(p.id_prisma, p.nama_prisma)}${p.r0 ? " · R0 sendiri" : ""}`,
+        label: `${labelPrisma(p.id_prisma, p.nama_prisma)}${p.r0 ? " · R0 sendiri" : ""}${
+          p.acuan_arah ? " · arah bidik diperbarui" : ""
+        }`,
       })),
     ],
     [daftarPrisma]
@@ -163,7 +175,7 @@ export function R0Dialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             <span className="flex size-8 items-center justify-center rounded-[9px] bg-[#303481] text-white">
@@ -222,7 +234,43 @@ export function R0Dialog({
               </p>
             </>
           )}
+          {prismaDipilih?.acuan_arah && (
+            <p className="mt-2 border-t border-[#E2E4EE] pt-2 text-[12px] leading-relaxed text-[#4f5374]">
+              Sejak <span className="font-mono">{fmtDate(prismaDipilih.acuan_arah.waktu)}</span> diukur
+              terhadap acuan baru dari Perbarui arah bidik
+              {prismaDipilih.acuan_arah.oleh ? ` oleh ${prismaDipilih.acuan_arah.oleh}` : ""}
+              {prismaDipilih.acuan_arah.geser_diterima_mm !== null
+                ? ` (pergeseran ${Math.round(prismaDipilih.acuan_arah.geser_diterima_mm)} mm diterima)`
+                : ""}
+              .
+            </p>
+          )}
         </div>
+
+        {!prismaDipilih && daftarPrisma.length > 0 && (
+          <div className="rounded-[12px] border border-[#E2E4EE] px-4 py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b6f8e]">
+              Acuan tiap prisma
+            </p>
+            <ul className="mt-2 flex flex-col gap-1">
+              {daftarPrisma.map((p) => {
+                const a = acuanBerlaku(p);
+                return (
+                  <li key={p.id_prisma} className="flex items-baseline justify-between gap-3 text-[12px]">
+                    <span className="text-[#14173a]">{labelPrisma(p.id_prisma, p.nama_prisma)}</span>
+                    <span
+                      className={`text-right font-mono tabular-nums ${
+                        a.khusus ? "font-semibold text-[#303481]" : "text-[#6b6f8e]"
+                      }`}
+                    >
+                      {a.teks}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">

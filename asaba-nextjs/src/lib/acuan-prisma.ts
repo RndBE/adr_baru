@@ -97,6 +97,8 @@ export interface AcuanSite {
   ditetapkan: string;
   /** Pergeseran tembakan itu terhadap acuan sebelumnya — yang diterima. */
   geserDiterimaMm: number | null;
+  /** Siapa yang memperbarui arah bidiknya. */
+  oleh: string | null;
   /** Baris rts tembakan acuan. */
   baris: BarisRts & {
     id: number;
@@ -122,6 +124,7 @@ export async function bacaAcuanSite(site: string): Promise<AcuanSite[]> {
         waktu_sesi: string;
         ditetapkan: string;
         geser_diterima_mm: number | null;
+        oleh: string | null;
         id: number;
         id_kontrol: string;
         sensor1: string;
@@ -135,7 +138,7 @@ export async function bacaAcuanSite(site: string): Promise<AcuanSite[]> {
         waktu: string;
       }>
     >`
-      SELECT a.id AS id_acuan, a.id_prisma, a.geser_diterima_mm,
+      SELECT a.id AS id_acuan, a.id_prisma, a.geser_diterima_mm, a.oleh,
              DATE_FORMAT(la.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi,
              DATE_FORMAT(a.ditetapkan, '%Y-%m-%d %H:%i:%s') AS ditetapkan,
              r.id, r.id_kontrol, r.sensor1, r.sensor3, r.sensor5, r.sensor6, r.sensor7,
@@ -153,6 +156,7 @@ export async function bacaAcuanSite(site: string): Promise<AcuanSite[]> {
       waktuTembakan: b.waktu,
       ditetapkan: b.ditetapkan,
       geserDiterimaMm: b.geser_diterima_mm === null ? null : Number(b.geser_diterima_mm),
+      oleh: b.oleh,
       baris: { ...b, id: Number(b.id) },
     }));
   } catch (e) {

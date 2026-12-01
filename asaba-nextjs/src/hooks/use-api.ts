@@ -70,6 +70,18 @@ export interface R0PrismaInfo {
     alasan: string | null;
     geser_dibuang_mm: number | null;
   } | null;
+  /**
+   * Acuan baru terbaru dari Perbarui arah bidik (aturan-acuan.ts): berlaku untuk
+   * running sesudah tembakan `waktu`. Null bila tidak ada.
+   */
+  acuan_arah?: {
+    id_log: string;
+    waktu: string;
+    waktu_sesi: string;
+    ditetapkan: string;
+    oleh: string | null;
+    geser_diterima_mm: number | null;
+  } | null;
 }
 
 export function useR0Prisma(site?: string | null) {

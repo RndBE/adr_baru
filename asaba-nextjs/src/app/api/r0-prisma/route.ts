@@ -2,6 +2,8 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { gagal, namaOperator, tolakKodeAkses } from "@/lib/api-kejadian";
 import { bacaR0Prisma, gantiR0Prisma, petaR0Prisma, type HasilGantiR0 } from "@/lib/r0-prisma";
+import { bacaAcuanSite } from "@/lib/acuan-prisma";
+import { acuanTerbaru } from "@/lib/aturan-acuan";
 import { barisGantiR0Prisma, rapikanAlasan } from "@/lib/aturan-r0-prisma";
 import { kabarkanSetelan } from "@/lib/laporan-wa-server";
 
@@ -10,7 +12,8 @@ export const dynamic = "force-dynamic";
 /**
  * R0 per prisma (src/lib/aturan-r0-prisma.ts).
  *
- * GET    ?site=                                          → R0 site dan R0 tiap prisma
+ * GET    ?site=                                          → R0 site, R0 tiap prisma, dan acuan
+ *                                                          arah bidik terbaru tiap prisma
  * POST   { site, id_prisma, id_log, alasan?, kode_akses } → tembakan prisma itu di
  *                                                          running id_log jadi titik nolnya
  * DELETE { site, id_prisma, kode_akses }                 → kembali ke R0 site
@@ -22,7 +25,7 @@ export async function GET(req: NextRequest) {
   try {
     const site = req.nextUrl.searchParams.get("site")?.trim() ?? "";
     if (!site) return gagal(400, "site wajib diisi");
-    const [r0Site, daftar, r0Prisma] = await Promise.all([
+    const [r0Site, daftar, r0Prisma, acuanArah] = await Promise.all([
       prisma.$queryRaw<Array<{ id_log: string; waktu: string }>>`
         SELECT id_log, DATE_FORMAT(datetime, '%Y-%m-%d %H:%i:%s') AS waktu
         FROM log_kontrol WHERE site = ${site} AND r0 = 1 LIMIT 1
@@ -31,8 +34,11 @@ export async function GET(req: NextRequest) {
         SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site}
       `,
       bacaR0Prisma(site),
+      bacaAcuanSite(site),
     ]);
     const peta = petaR0Prisma(r0Prisma);
+    // Acuan arah bidik yang terbaru = yang berlaku untuk running sekarang (aturan-acuan.ts).
+    const arah = acuanTerbaru(acuanArah);
     const nomor = (id: string) => Number(id.replace(/\D/g, "")) || Infinity;
     return NextResponse.json({
       success: true,
@@ -42,6 +48,7 @@ export async function GET(req: NextRequest) {
           .sort((a, b) => nomor(a.id_prisma) - nomor(b.id_prisma) || a.id_prisma.localeCompare(b.id_prisma))
           .map((p) => {
             const r = peta.get(p.id_prisma);
+            const a = arah.get(p.id_prisma);
             return {
               id_prisma: p.id_prisma,
               nama_prisma: p.nama_prisma,
@@ -53,6 +60,16 @@ export async function GET(req: NextRequest) {
                     oleh: r.oleh,
                     alasan: r.alasan,
                     geser_dibuang_mm: r.geserDibuangMm,
+                  }
+                : null,
+              acuan_arah: a
+                ? {
+                    id_log: a.baris.id_kontrol,
+                    waktu: a.waktuTembakan,
+                    waktu_sesi: a.waktuSesi,
+                    ditetapkan: a.ditetapkan,
+                    oleh: a.oleh,
+                    geser_diterima_mm: a.geserDiterimaMm,
                   }
                 : null,
             };
