@@ -21,6 +21,8 @@ export interface SesiKonsol {
   status: StatusLabel | null;
   ambangBerikut: { label: StatusLabel; nilai: number } | null;
   terukur: number;
+  /** Prisma yang benar-benar terbaca (bukan gagal ditembak); tidak diisi = sama dengan terukur. */
+  terbaca?: number;
   sesiKey: string;
 }
 
@@ -275,7 +277,9 @@ export function RtsConsole({
               <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="inline-flex items-center gap-1.5 font-display text-[17px] font-bold text-(--console-ink)">
                   <StatusDot status={sesi.status} />
-                  {sesi.status ?? "Ambang belum diatur"}
+                  {/* Tanpa status padahal ambang ada = semua prisma gagal ditembak
+                      (mis. running 1 Des 2026 15:42: hanya BS1/BS2 terbaca). */}
+                  {sesi.status ?? (ambang ? "Tidak ada prisma terbaca" : "Ambang belum diatur")}
                 </span>
                 {sesi.ambangBerikut && (
                   <span className="text-[11.5px] text-(--console-ink-3)">
@@ -284,7 +288,9 @@ export function RtsConsole({
                 )}
               </div>
               <p className="mt-1 text-[11.5px] text-(--console-ink-3)">
-                {sesi.terukur} prisma terukur
+                {sesi.terbaca !== undefined && sesi.terbaca < sesi.terukur
+                  ? `${sesi.terbaca} dari ${sesi.terukur} prisma terbaca`
+                  : `${sesi.terukur} prisma terukur`}
               </p>
             </>
           )}

@@ -195,6 +195,24 @@ export interface StatusPrismaDasborInfo {
   }>;
 }
 
+/**
+ * Pergeseran terbesar dari seluruh tembakan sah sejak R0 — lihat
+ * @/lib/pergeseran-maks. `kunci` (mis. id running terakhir) memicu baca ulang
+ * saat running baru masuk.
+ */
+export function usePergeseranMaks(site: string | null, kunci: string | null) {
+  const { data, error, isLoading } = useSWR(
+    site ? `/api/pergeseran-maks?${new URLSearchParams({ site, k: kunci ?? "" })}` : null,
+    fetcher,
+    { revalidateOnFocus: false, dedupingInterval: 30000, keepPreviousData: true }
+  );
+  return {
+    maks: (data?.data?.maks ?? null) as { idPrisma: string; nama: string; mm: number; waktu: string; idLog: string } | null,
+    isLoading,
+    isError: !!error || data?.success === false,
+  };
+}
+
 /** Status alarm resmi tiap prisma sesudah running `idLog`, dengan tembakan penentunya. */
 export function useStatusPrismaDasbor(site: string | null, idLog: string | null) {
   const { data, error, isLoading } = useSWR(
