@@ -4,16 +4,15 @@
  * Diminta 1 Des 2026: "Pergeseran terbesar dari R0" berisi nilai terbesar dari
  * SEMUA tembakan sejak R0, bukan dari running terakhir saja.
  *
- * Aturan hitungnya sama dengan alarm (evaluasi-siklus.ts) dan Analisa
- * Gabungan: titik nol tiap prisma = R0 sendiri, atau tembakan pertamanya di
- * sesi R0 site; running sesudah Perbarui arah bidik diukur terhadap acuan
- * barunya. Tembakan gagal (N/E/Z nol), bacaan tak wajar (batasTakWajarMm),
- * dan tembakan saat prisma dinonaktifkan sementara tidak dihitung.
+ * Diukur MURNI dari R0: titik nol tiap prisma = R0 sendiri, atau tembakan
+ * pertamanya di sesi R0 site. Acuan Perbarui arah bidik TIDAK dipakai di
+ * sini (diminta 1 Des 2026: DF5 yang arah bidiknya diperbarui 29 Nov tetap
+ * dihitung dari R0), berbeda dengan alarm dan panel Status prisma.
+ * Tembakan gagal (N/E/Z nol), bacaan tak wajar (batasTakWajarMm), dan
+ * tembakan saat prisma dinonaktifkan sementara tidak dihitung.
  */
 import { prisma } from "@/lib/prisma";
 import { getSite } from "@/lib/sites";
-import { bacaAcuanSite } from "@/lib/acuan-prisma";
-import { acuanUntuk } from "@/lib/aturan-acuan";
 import { bacaR0Prisma } from "@/lib/r0-prisma";
 import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
 import { batasTakWajarMm } from "@/lib/peredam";
@@ -42,7 +41,7 @@ export async function pergeseranMaksSejakR0(
   `;
   if (!r0) return null;
 
-  const [prismaSite, barisR0, r0Prisma, acuanBaru, nonaktif, baris] = await Promise.all([
+  const [prismaSite, barisR0, r0Prisma, nonaktif, baris] = await Promise.all([
     prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
       SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site}
     `,
@@ -50,7 +49,6 @@ export async function pergeseranMaksSejakR0(
       SELECT sensor1, sensor7, sensor8, sensor9, sensor10 FROM rts WHERE id_kontrol = ${r0.id_log} ORDER BY id ASC
     `,
     bacaR0Prisma(site),
-    bacaAcuanSite(site),
     bacaNonaktif(site, r0.waktu, "9999-12-31 23:59:59"),
     // Tembakan sah tiap running site ini sejak R0. Sesi R0 sendiri ikut (nol).
     prisma.$queryRaw<Baris[]>`
@@ -76,8 +74,7 @@ export async function pergeseranMaksSejakR0(
     const nama = terdaftar.get(b.sensor1);
     if (!nama) continue;
     if (nonaktifPada(nonaktif, b.ws).has(b.sensor1)) continue;
-    const acuan = acuanUntuk(acuanBaru, b.sensor1, b.ws)?.baris ?? acuanR0.get(b.sensor1);
-    const mm = pergeseranMm(b, acuan, cfg.rotation);
+    const mm = pergeseranMm(b, acuanR0.get(b.sensor1), cfg.rotation);
     if (mm === null || mm > batas) continue;
     if (!maks || mm > maks.mm) maks = { idPrisma: b.sensor1, nama, mm, waktu: b.t, idLog: b.id_kontrol };
   }
