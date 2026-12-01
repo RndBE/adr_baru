@@ -19,13 +19,19 @@ import { bacaR0Prisma } from "@/lib/r0-prisma";
 import { type BarisRts, pergeseranMm } from "@/lib/pergeseran";
 import { batasTakWajarMm } from "@/lib/peredam";
 import { ambangDenganToleransi, toleransiMm } from "@/lib/akurasi-rts";
-import { statusPergeseran } from "@/lib/ambang";
+import { type StatusLabel, asStatusLabel, statusPergeseran } from "@/lib/ambang";
 import { nfloat } from "@/lib/coordinates";
 import { nomorSlot } from "@/lib/step-record";
 import { labelPrisma } from "@/lib/label-prisma";
 import { sekarangDb, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { kirimTeksWhatsapp, tujuanWhatsapp } from "@/lib/kirim-peringatan";
-import { type BacaanRunning, rekapJam, susunRingkasanJam } from "@/lib/ringkasan-jam";
+import {
+  type BacaanRunning,
+  type TransisiTingkat,
+  jumlahAlarm,
+  rekapAlarmJam,
+  susunRingkasanAlarmJam,
+} from "@/lib/ringkasan-jam";
 import { bacaNonaktif } from "@/lib/prisma-nonaktif";
 import { nonaktifPada } from "@/lib/aturan-prisma-nonaktif";
 
@@ -184,6 +190,29 @@ export async function bacaRunningRentang(site: string, mulai: string, akhir: str
   return { cfg, r0, r0Prisma, urutan, nama, running };
 }
 
+/**
+ * Tingkat alarm resmi dari perubahan yang tercatat (log_peringatan), dipilah
+ * menurut jam mulai running yang mencatatnya: sebelum `mulai` jadi tingkat awal
+ * tiap prisma (yang terakhir), dalam [mulai, akhir) jadi transisi jam itu.
+ */
+async function bacaTingkatResmi(site: string, mulai: string, akhir: string) {
+  const baris = await prisma.$queryRaw<Array<{ id_prisma: string; id_log: string; ke: string; waktu_sesi: string }>>`
+    SELECT lp.id_prisma, lp.id_log, lp.ke, DATE_FORMAT(l.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi
+    FROM log_peringatan lp JOIN log_kontrol l ON l.id_log = lp.id_log
+    WHERE lp.site = ${site} AND l.datetime < ${akhir}
+    ORDER BY lp.id ASC
+  `;
+  const awal = new Map<string, StatusLabel>();
+  const transisi: TransisiTingkat[] = [];
+  for (const b of baris) {
+    const ke = asStatusLabel(b.ke);
+    if (!ke) continue;
+    if (b.waktu_sesi < mulai) awal.set(b.id_prisma, ke);
+    else transisi.push({ idPrisma: b.id_prisma, idLog: b.id_log, ke });
+  }
+  return { awal, transisi };
+}
+
 export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: string): Promise<HasilRingkasanJam> {
   const kosong = (galat?: string): HasilRingkasanJam => ({
     site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: 0, jumlahPrisma: 0, galat,
@@ -193,18 +222,20 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   if (!data) return kosong("tidak ada sesi R0");
   const { cfg, urutan, nama } = data;
   if (urutan.length === 0) return kosong();
-  const running: BacaanRunning[][] = data.running.map((r) => r.bacaan);
+  const running = data.running;
   if (running.length === 0) return kosong();
 
   // Prisma yang nonaktif sepanjang jam tidak muncul sama sekali (bukan "tidak terbaca").
-  const dinilai = urutan.filter((id) => running.some((r) => r.some((b) => b.idPrisma === id)));
-  const rekap = rekapJam(running, dinilai);
-  const jumlahPrisma = rekap.filter((r) => r.diAtas > 0).length;
-  const teks = susunRingkasanJam({
+  const dinilai = urutan.filter((id) => running.some((r) => r.bacaan.some((b) => b.idPrisma === id)));
+  const { awal, transisi } = await bacaTingkatResmi(site, jamMulai, jamAkhir);
+  const rekap = rekapAlarmJam(running, dinilai, awal, transisi);
+  const jumlahPrisma = rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0).length;
+  const teks = susunRingkasanAlarmJam({
     namaSite: cfg.nama,
     jamMulai,
     jumlahRunning: running.length,
     rekap,
+    konfirmasiSesi: cfg.konfirmasiSesi,
     label: (id) => labelPrisma(id, nama.get(id)),
   });
   if (!teks) return { site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: running.length, jumlahPrisma };

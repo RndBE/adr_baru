@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
+  Brush,
   CartesianGrid,
   Line,
   LineChart,
@@ -20,7 +21,9 @@ import {
   ChevronDown,
   Download,
   Loader2,
+  ZoomOut,
 } from "lucide-react";
+import { useZoomGrafik } from "@/components/monitoring/zoom-grafik";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
 import { useAcuanR0, useDeformasi, useRtsConnectionStatus } from "@/hooks/use-api";
@@ -363,14 +366,21 @@ function DetailPrismaContent() {
     }
     return hasil;
   }, [riwayat, tampilanAktif.kunci]);
-  const nilaiSeri = seri.flatMap((p) => (p.nilai === null ? [] : [p.nilai]));
+  // Zoom lewat penggeser di bawah grafik (zoom-grafik.ts). Skala Y dan label
+  // sumbu X mengikuti bagian yang sedang tampil.
+  const zoom = useZoomGrafik(
+    seri.length,
+    `${idLog}|${row?.id_prisma ?? ""}|${tampilan}|${riwayat.length}|${riwayat[0]?.ts ?? ""}`
+  );
+  const seriTampil = zoom.aktif ? seri.slice(zoom.awal, zoom.akhir + 1) : seri;
+  const nilaiSeri = seriTampil.flatMap((p) => (p.nilai === null ? [] : [p.nilai]));
   // Label sumbu X memuat tanggal begitu seri melewati pergantian hari — bukan
   // hanya bila lebih dari 24 jam; "17:44" lalu "11:15" tanpa tanggal terbaca
   // seperti mundur.
   const multiHari =
-    seri.length > 1 &&
-    fmtWaktuPenuh(seri[0].ts).slice(0, 10) !==
-      fmtWaktuPenuh(seri[seri.length - 1].ts).slice(0, 10);
+    seriTampil.length > 1 &&
+    fmtWaktuPenuh(seriTampil[0].ts).slice(0, 10) !==
+      fmtWaktuPenuh(seriTampil[seriTampil.length - 1].ts).slice(0, 10);
   // Skala Y tahan tembakan liar (lihat batasSkala) — hanya untuk tampilan
   // pergeseran; koordinat mentah dibiarkan apa adanya.
   const skalaY = tampilan === "geser" ? batasSkala(nilaiSeri) : { maks: 0, terpotong: 0 };
@@ -955,6 +965,21 @@ function DetailPrismaContent() {
                       </button>
                     ))}
                   </div>
+                  {zoom.aktif && (
+                    <button
+                      type="button"
+                      onClick={zoom.reset}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] font-semibold text-(--ink-2) ring-1 ring-(--line) outline-none transition-colors hover:text-(--ink) focus-visible:ring-2 focus-visible:ring-(--navy)/40"
+                    >
+                      <ZoomOut className="size-3.5" />
+                      Reset zoom
+                    </button>
+                  )}
+                  {zoom.bisa && !zoom.aktif && seri.length > 0 && (
+                    <span className="text-[11.5px] text-(--ink-3)">
+                      Tarik ujung penggeser di bawah grafik untuk memperbesar.
+                    </span>
+                  )}
                 </div>
 
                 {galat && (
@@ -979,7 +1004,7 @@ function DetailPrismaContent() {
                     </div>
                   ) : (
                     <div className={cn("transition-opacity duration-300", memuat && "opacity-50")}>
-                      <ResponsiveContainer width="100%" height={300}>
+                      <ResponsiveContainer width="100%" height={zoom.bisa ? 340 : 300}>
                         <LineChart data={seri} margin={{ top: 14, right: 40, left: 0, bottom: 4 }}>
                           <CartesianGrid stroke="var(--line)" vertical={false} />
                           <XAxis
@@ -1039,6 +1064,19 @@ function DetailPrismaContent() {
                             isAnimationActive={false}
                             connectNulls={false}
                           />
+                          {zoom.bisa && (
+                            <Brush
+                              dataKey="ts"
+                              height={28}
+                              travellerWidth={12}
+                              stroke="var(--navy)"
+                              fill="var(--paper)"
+                              startIndex={zoom.awal}
+                              endIndex={zoom.akhir}
+                              onChange={zoom.onChange}
+                              tickFormatter={(v: number) => fmtTick(v, { tanggal: true })}
+                            />
+                          )}
                         </LineChart>
                       </ResponsiveContainer>
                     </div>

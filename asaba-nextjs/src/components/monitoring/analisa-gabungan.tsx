@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
+  Brush,
   CartesianGrid,
   Line,
   LineChart,
@@ -11,7 +12,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, ZoomOut } from "lucide-react";
+import { useZoomGrafik } from "./zoom-grafik";
 import { cn } from "@/lib/utils";
 import { fmt, fmtSelisih } from "./format";
 import { fmtTick, fmtWaktuPenuh, keMs } from "./prism-history";
@@ -375,6 +377,14 @@ export function AnalisaGabungan({
   }, [hasil, seriBasis]);
   /** Baris grafik: nilai asli + kunci garis utuh/putus-putus (siapkanGaris). */
   const barisGrafik = useMemo(() => siapkanGaris(seri), [seri]);
+  // Zoom lewat penggeser di bawah grafik (zoom-grafik.ts); kembali penuh
+  // begitu rentang, interval, atau prisma terpilih berganti.
+  const zoom = useZoomGrafik(
+    barisGrafik.length,
+    `${barisGrafik.length}|${barisGrafik[0]?.ts ?? ""}|${barisGrafik[barisGrafik.length - 1]?.ts ?? ""}|${seri.prisma
+      .map((p) => p.kunci)
+      .join(",")}`
+  );
   const tengahGrafik =
     barisGrafik.length > 0
       ? ((barisGrafik[0].ts as number) + (barisGrafik[barisGrafik.length - 1].ts as number)) / 2
@@ -749,6 +759,16 @@ export function AnalisaGabungan({
                   />
                   Tampilkan rata-rata
                 </label>
+                {zoom.aktif && (
+                  <button
+                    type="button"
+                    onClick={zoom.reset}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12px] font-medium text-(--ink-2) outline-none hover:text-(--ink) focus-visible:underline"
+                  >
+                    <ZoomOut className="size-3.5" />
+                    Reset zoom
+                  </button>
+                )}
               </div>
             </div>
             {seri.baris.length === 0 ? (
@@ -758,7 +778,7 @@ export function AnalisaGabungan({
             ) : (
               <>
                 <div className="mt-2" ref={refGrafik}>
-                  <ResponsiveContainer width="100%" height={288}>
+                  <ResponsiveContainer width="100%" height={zoom.bisa ? 328 : 288}>
                     <LineChart data={barisGrafik} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
                       <CartesianGrid stroke="var(--line)" vertical={false} />
                       <XAxis
@@ -872,6 +892,19 @@ export function AnalisaGabungan({
                             <Line key={k.putus} {...umum} type="linear" dataKey={k.putus} strokeWidth={1.75} strokeOpacity={0.6} strokeDasharray="4 4" activeDot={false} />,
                           ];
                         })()}
+                      {zoom.bisa && (
+                        <Brush
+                          dataKey="ts"
+                          height={28}
+                          travellerWidth={12}
+                          stroke="var(--navy)"
+                          fill="var(--paper)"
+                          startIndex={zoom.awal}
+                          endIndex={zoom.akhir}
+                          onChange={zoom.onChange}
+                          tickFormatter={(v: number) => fmtTick(v, { tanggal: true })}
+                        />
+                      )}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>

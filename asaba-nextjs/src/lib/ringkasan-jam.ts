@@ -2,12 +2,16 @@
  * Ringkasan per jam untuk grup WhatsApp "Summary Hasil Penembakan (ADR)" —
  * aturan murni (teruji di ringkasan-jam.test.ts).
  *
- * Diminta 29 Nov 2026: grup Summary tidak lagi menerima pesan prisma gagal
- * ditembak (kembali ke grup alert EWS), melainkan ringkasan tiap jam: berapa
- * running dalam jam itu yang bacaan tiap prisma berada DI ATAS ambang Waspada
- * prisma itu (ambang site + toleransi alat). Ini hitungan bacaan, bukan alarm
- * resmi — alarm resmi butuh N running beruntun dan tetap dikirim ke grup
- * alert EWS. Jam yang semua bacaannya di bawah ambang tidak dikirim.
+ * Diminta 29 Nov 2026: ringkasan tiap jam berapa running yang prisma berada
+ * di atas ambang Waspada.
+ *
+ * Diubah 1 Des 2026: yang dihitung STATUS ALARM RESMI, bukan bacaan. Bacaan
+ * yang sempat lewat ambang tetapi tidak memicu alarm (konfirmasi N running
+ * beruntun tidak terpenuhi) dihitung Normal dan tidak ditulis. Status resmi
+ * tiap running disusun ulang dari perubahan tingkat yang tercatat
+ * (log_peringatan): tingkat di awal jam, lalu tiap perubahan berlaku sejak
+ * running yang mencatatnya. Pulih ke Normal ikut dilaporkan. Jam tanpa alarm
+ * dan tanpa pulih tidak dikirim.
  */
 import { type StatusLabel, indeksStatus } from "@/lib/ambang";
 
@@ -24,46 +28,88 @@ export interface BacaanRunning {
   ditembak?: boolean;
 }
 
-export interface RekapPrisma {
+/** Perubahan tingkat resmi (log_peringatan) satu prisma, dicatat pada running `idLog`. */
+export interface TransisiTingkat {
   idPrisma: string;
-  /** Running yang prisma ini terbaca. */
-  terbaca: number;
-  /** Running yang bacaannya di atas ambang Waspada (tingkat Waspada ke atas). */
-  diAtas: number;
-  /** Rincian di atas Waspada: Siaga dan Awas. */
-  siaga: number;
-  awas: number;
-  maksMm: number | null;
-  /** Ambang Waspada terkecil yang dipakai dalam jam itu, mm. */
-  batasWaspadaMm: number | null;
+  idLog: string;
+  ke: StatusLabel;
 }
 
-/** Gabungkan bacaan semua running dalam satu jam, per prisma. Urutan prisma mengikuti `urutan`. */
-export function rekapJam(running: ReadonlyArray<ReadonlyArray<BacaanRunning>>, urutan: readonly string[]): RekapPrisma[] {
-  const peta = new Map<string, RekapPrisma>();
-  const ambil = (id: string): RekapPrisma => {
-    let r = peta.get(id);
-    if (!r) {
-      r = { idPrisma: id, terbaca: 0, diAtas: 0, siaga: 0, awas: 0, maksMm: null, batasWaspadaMm: null };
-      peta.set(id, r);
+/** Satu running dalam jam itu, urut waktu. */
+export interface RunningJam {
+  idLog: string;
+  /** Jam mulai running, "YYYY-MM-DD HH:mm:ss". */
+  waktu: string;
+  bacaan: readonly BacaanRunning[];
+}
+
+export interface RekapAlarm {
+  idPrisma: string;
+  /** Running yang prisma ini dinilai (tidak nonaktif). */
+  dinilai: number;
+  /** Running yang bacaannya terbaca. */
+  terbaca: number;
+  /** Banyak running per tingkat alarm resmi (Waspada ke atas) sesudah running itu dinilai. */
+  perTingkat: Partial<Record<StatusLabel, number>>;
+  /** Jam (HH.MM) running alarm pertama dan terakhir dalam jam itu. */
+  awalAlarm: string | null;
+  akhirAlarm: string | null;
+  /** Pergeseran terbesar di running-running yang berstatus alarm, mm. */
+  maksMm: number | null;
+  /** Jam (HH.MM) running yang statusnya kembali Normal dari alarm. */
+  pulih: string[];
+  /** Tingkat resmi sesudah running terakhir jam itu. */
+  akhir: StatusLabel;
+}
+
+const jamTitik = (waktu: string) => `${waktu.slice(11, 13)}.${waktu.slice(14, 16)}`;
+const alarm = (t: StatusLabel) => indeksStatus(t) >= indeksStatus("Waspada");
+/** Tingkat alarm, tertinggi dulu. */
+const URUTAN_ALARM: readonly StatusLabel[] = ["Awas", "Siaga", "Waspada"];
+
+/**
+ * Rekap status alarm resmi tiap prisma dalam satu jam.
+ *
+ * @param awal     tingkat resmi tiap prisma sebelum running pertama jam itu (tidak ada = Normal)
+ * @param transisi perubahan tingkat yang dicatat pada running-running jam itu, urut dicatat
+ */
+export function rekapAlarmJam(
+  running: readonly RunningJam[],
+  urutan: readonly string[],
+  awal: ReadonlyMap<string, StatusLabel>,
+  transisi: readonly TransisiTingkat[]
+): RekapAlarm[] {
+  return urutan.map((idPrisma) => {
+    let tingkat: StatusLabel = awal.get(idPrisma) ?? "Normal";
+    const r: RekapAlarm = {
+      idPrisma, dinilai: 0, terbaca: 0, perTingkat: {}, awalAlarm: null, akhirAlarm: null,
+      maksMm: null, pulih: [], akhir: tingkat,
+    };
+    for (const satu of running) {
+      // Yang dicatat terakhir pada running ini yang berlaku.
+      for (const t of transisi) if (t.idPrisma === idPrisma && t.idLog === satu.idLog) {
+        if (alarm(tingkat) && !alarm(t.ke)) r.pulih.push(jamTitik(satu.waktu));
+        tingkat = t.ke;
+      }
+      const b = satu.bacaan.find((x) => x.idPrisma === idPrisma);
+      if (!b) continue; // nonaktif di running ini
+      r.dinilai++;
+      if (b.mm !== null) r.terbaca++;
+      if (alarm(tingkat)) {
+        r.perTingkat[tingkat] = (r.perTingkat[tingkat] ?? 0) + 1;
+        r.awalAlarm ??= jamTitik(satu.waktu);
+        r.akhirAlarm = jamTitik(satu.waktu);
+        if (b.mm !== null) r.maksMm = r.maksMm === null ? b.mm : Math.max(r.maksMm, b.mm);
+      }
     }
+    r.akhir = tingkat;
     return r;
-  };
-  for (const id of urutan) ambil(id);
-  for (const satu of running) {
-    for (const b of satu) {
-      const r = ambil(b.idPrisma);
-      if (b.mm === null || b.tingkat === null) continue;
-      r.terbaca++;
-      r.maksMm = r.maksMm === null ? b.mm : Math.max(r.maksMm, b.mm);
-      r.batasWaspadaMm = r.batasWaspadaMm === null ? b.batasWaspadaMm : Math.min(r.batasWaspadaMm, b.batasWaspadaMm);
-      const i = indeksStatus(b.tingkat);
-      if (i >= indeksStatus("Waspada")) r.diAtas++;
-      if (b.tingkat === "Siaga") r.siaga++;
-      if (b.tingkat === "Awas") r.awas++;
-    }
-  }
-  return [...peta.values()];
+  });
+}
+
+/** Banyak running berstatus alarm resmi. */
+export function jumlahAlarm(r: RekapAlarm): number {
+  return Object.values(r.perTingkat).reduce<number>((a, n) => a + (n ?? 0), 0);
 }
 
 /** "13.00–14.00" dari jam mulai "YYYY-MM-DD HH:..". */
@@ -76,51 +122,63 @@ function rentangJam(jamMulai: string): string {
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
 
 /**
- * Teks pesan ringkasan, atau null bila tidak ada satu pun bacaan di atas
- * ambang Waspada — jam itu tidak dikirim.
+ * Teks pesan ringkasan, atau null bila jam itu tidak ada prisma yang berstatus
+ * alarm resmi dan tidak ada yang pulih — jam itu tidak dikirim.
  */
-export function susunRingkasanJam(o: {
+export function susunRingkasanAlarmJam(o: {
   namaSite: string;
   /** Awal jam, "YYYY-MM-DD HH:00:00" jam dinding. */
   jamMulai: string;
   jumlahRunning: number;
-  rekap: readonly RekapPrisma[];
+  rekap: readonly RekapAlarm[];
+  /** Konfirmasi N running beruntun yang berlaku di site ini. */
+  konfirmasiSesi: number;
   /** Label tampilan prisma, mis. "DF5 (P4)". */
   label: (idPrisma: string) => string;
 }): string | null {
-  const diAtas = o.rekap.filter((r) => r.diAtas > 0);
-  if (diAtas.length === 0) return null;
+  const ada = o.rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0);
+  if (ada.length === 0) return null;
 
   const tgl = `${Number(o.jamMulai.slice(8, 10))} ${BULAN[Number(o.jamMulai.slice(5, 7)) - 1] ?? ""} ${o.jamMulai.slice(0, 4)}`;
-  const lebar = Math.max(...diAtas.map((r) => o.label(r.idPrisma).length));
+  const lebar = Math.max(...ada.map((r) => o.label(r.idPrisma).length));
+  const spasi = " ".repeat(lebar + 2);
   const mm = (v: number | null) => (v === null ? "—" : `${Math.round(v)} mm`);
 
-  const baris: string[] = [
-    `*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`,
-    `${tgl} · ${o.jumlahRunning} running`,
-    "",
-    "Di atas ambang Waspada:",
-  ];
-  for (const r of diAtas) {
-    const rinci = [r.awas > 0 ? `Awas ${r.awas}` : null, r.siaga > 0 ? `Siaga ${r.siaga}` : null].filter(Boolean);
-    baris.push(
-      `${o.label(r.idPrisma).padEnd(lebar)}  ${r.diAtas} dari ${r.terbaca} running` +
-        (rinci.length > 0 ? ` (${rinci.join(", ")})` : "") +
-        ` · maks ${mm(r.maksMm)}` +
-        (r.batasWaspadaMm !== null ? ` (ambang ${Math.round(r.batasWaspadaMm)})` : "")
-    );
+  const baris: string[] = [`*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`, `${tgl} · ${o.jumlahRunning} running`, ""];
+  for (const r of ada) {
+    const isi: string[] = [];
+    const n = jumlahAlarm(r);
+    if (n > 0) {
+      const tingkat = [...URUTAN_ALARM]
+        .filter((t) => (r.perTingkat[t] ?? 0) > 0)
+        .map((t) => `${t} ${r.perTingkat[t]}`)
+        .join(", ");
+      const rentang = r.awalAlarm === r.akhirAlarm ? r.awalAlarm : `${r.awalAlarm}–${r.akhirAlarm}`;
+      isi.push(`${tingkat} dari ${r.dinilai} running (${rentang}) · maks ${mm(r.maksMm)}`);
+    }
+    const ekor: string[] = [];
+    if (r.pulih.length > 0) ekor.push(`pulih ${r.pulih.join(", ")}`);
+    if (alarm(r.akhir)) ekor.push(`masih ${r.akhir}`);
+    if (isi.length === 0) {
+      baris.push(`${o.label(r.idPrisma).padEnd(lebar)}  ${ekor.join(" · ")}`);
+    } else {
+      baris.push(`${o.label(r.idPrisma).padEnd(lebar)}  ${isi[0]}`);
+      if (ekor.length > 0) baris.push(`${spasi}${ekor.join(" · ")}`);
+    }
   }
-  const lain = o.rekap.filter((r) => r.diAtas === 0);
+  const lain = o.rekap.filter((r) => !ada.includes(r));
   if (lain.length > 0) {
     baris.push("");
-    const takTerbaca = lain.filter((r) => r.terbaca === 0);
+    const takTerbaca = lain.filter((r) => r.dinilai > 0 && r.terbaca === 0);
     baris.push(
       takTerbaca.length === 0
-        ? "Prisma lain di bawah ambang di semua running."
-        : `Prisma lain di bawah ambang; tidak terbaca sejam ini: ${takTerbaca.map((r) => o.label(r.idPrisma)).join(", ")}.`
+        ? "Prisma lain Normal."
+        : `Prisma lain Normal; tidak terbaca sejam ini: ${takTerbaca.map((r) => o.label(r.idPrisma)).join(", ")}.`
     );
   }
   baris.push("");
-  baris.push("Hitungan per running. Alarm resmi (beberapa running beruntun) tetap dikirim ke grup alert EWS.");
+  baris.push(
+    `Hanya status alarm resmi (${o.konfirmasiSesi} running beruntun). Bacaan yang sempat lewat ambang tanpa memicu alarm dihitung Normal.`
+  );
   return baris.join("\n");
 }
