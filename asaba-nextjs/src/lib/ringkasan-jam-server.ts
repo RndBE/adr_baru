@@ -225,10 +225,9 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   const running = data.running;
   if (running.length === 0) return kosong();
 
-  // Prisma yang nonaktif sepanjang jam tidak muncul sama sekali (bukan "tidak terbaca").
-  const dinilai = urutan.filter((id) => running.some((r) => r.bacaan.some((b) => b.idPrisma === id)));
+  // Semua prisma ditulis; yang nonaktif sepanjang jam disebut "nonaktif".
   const { awal, transisi } = await bacaTingkatResmi(site, jamMulai, jamAkhir);
-  const rekap = rekapAlarmJam(running, dinilai, awal, transisi);
+  const rekap = rekapAlarmJam(running, urutan, awal, transisi);
   const jumlahPrisma = rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0).length;
   const teks = susunRingkasanAlarmJam({
     namaSite: cfg.nama,

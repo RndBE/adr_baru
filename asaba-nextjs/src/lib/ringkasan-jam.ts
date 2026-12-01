@@ -58,14 +58,18 @@ export interface RekapAlarm {
   maksMm: number | null;
   /** Jam (HH.MM) running yang statusnya kembali Normal dari alarm. */
   pulih: string[];
+  /** Setiap perubahan tingkat resmi dalam jam itu, urut waktu. */
+  peristiwa: Array<{ jam: string; dari: StatusLabel; ke: StatusLabel }>;
   /** Tingkat resmi sesudah running terakhir jam itu. */
   akhir: StatusLabel;
 }
 
 const jamTitik = (waktu: string) => `${waktu.slice(11, 13)}.${waktu.slice(14, 16)}`;
 const alarm = (t: StatusLabel) => indeksStatus(t) >= indeksStatus("Waspada");
-/** Tingkat alarm, tertinggi dulu. */
-const URUTAN_ALARM: readonly StatusLabel[] = ["Awas", "Siaga", "Waspada"];
+/** Tingkat alarm, terendah dulu — urutan sebutan di pesan. */
+const URUTAN_ALARM: readonly StatusLabel[] = ["Waspada", "Siaga", "Awas"];
+/** Sebutan tingkat di pesan: Normal = "aman". */
+const sebut = (t: StatusLabel) => (t === "Normal" ? "aman" : t.toLowerCase());
 
 /**
  * Rekap status alarm resmi tiap prisma dalam satu jam.
@@ -83,12 +87,13 @@ export function rekapAlarmJam(
     let tingkat: StatusLabel = awal.get(idPrisma) ?? "Normal";
     const r: RekapAlarm = {
       idPrisma, dinilai: 0, terbaca: 0, perTingkat: {}, awalAlarm: null, akhirAlarm: null,
-      maksMm: null, pulih: [], akhir: tingkat,
+      maksMm: null, pulih: [], peristiwa: [], akhir: tingkat,
     };
     for (const satu of running) {
       // Yang dicatat terakhir pada running ini yang berlaku.
       for (const t of transisi) if (t.idPrisma === idPrisma && t.idLog === satu.idLog) {
         if (alarm(tingkat) && !alarm(t.ke)) r.pulih.push(jamTitik(satu.waktu));
+        if (t.ke !== tingkat) r.peristiwa.push({ jam: jamTitik(satu.waktu), dari: tingkat, ke: t.ke });
         tingkat = t.ke;
       }
       const b = satu.bacaan.find((x) => x.idPrisma === idPrisma);
@@ -122,8 +127,13 @@ function rentangJam(jamMulai: string): string {
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
 
 /**
- * Teks pesan ringkasan, atau null bila jam itu tidak ada prisma yang berstatus
- * alarm resmi dan tidak ada yang pulih — jam itu tidak dikirim.
+ * Teks pesan ringkasan: SEMUA prisma, masing-masing dengan status resminya
+ * (diminta 1 Des 2026), mis.
+ *   DF1 (P1)  6 dari 6 running (aman)
+ *   DF2 (P2)  3 waspada dari 6 running · maks 28 mm di jam 19.01–19.21, 19.31 pulih (aman)
+ *   DF3 (P3)  3 waspada, 2 siaga dari 6 running · maks 70 mm di jam 19.01–19.41, naik level siaga di jam 19.31 (siaga)
+ * Null bila jam itu tidak ada prisma yang berstatus alarm resmi dan tidak ada
+ * yang pulih — jam itu tidak dikirim.
  */
 export function susunRingkasanAlarmJam(o: {
   namaSite: string;
@@ -136,49 +146,48 @@ export function susunRingkasanAlarmJam(o: {
   /** Label tampilan prisma, mis. "DF5 (P4)". */
   label: (idPrisma: string) => string;
 }): string | null {
-  const ada = o.rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0);
-  if (ada.length === 0) return null;
+  if (!o.rekap.some((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0)) return null;
 
   const tgl = `${Number(o.jamMulai.slice(8, 10))} ${BULAN[Number(o.jamMulai.slice(5, 7)) - 1] ?? ""} ${o.jamMulai.slice(0, 4)}`;
-  const lebar = Math.max(...ada.map((r) => o.label(r.idPrisma).length));
-  const spasi = " ".repeat(lebar + 2);
+  const lebar = Math.max(...o.rekap.map((r) => o.label(r.idPrisma).length));
   const mm = (v: number | null) => (v === null ? "—" : `${Math.round(v)} mm`);
 
   const baris: string[] = [`*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`, `${tgl} · ${o.jumlahRunning} running`, ""];
-  for (const r of ada) {
-    const isi: string[] = [];
-    const n = jumlahAlarm(r);
-    if (n > 0) {
-      const tingkat = [...URUTAN_ALARM]
-        .filter((t) => (r.perTingkat[t] ?? 0) > 0)
-        .map((t) => `${t} ${r.perTingkat[t]}`)
+  for (const r of o.rekap) {
+    const nama = o.label(r.idPrisma).padEnd(lebar);
+    if (r.dinilai === 0) {
+      baris.push(`${nama}  nonaktif`);
+      continue;
+    }
+    let isi: string;
+    if (jumlahAlarm(r) === 0) {
+      isi =
+        r.terbaca === 0
+          ? `tidak terbaca di ${r.dinilai} running`
+          : r.terbaca === r.dinilai
+            ? `${r.terbaca} dari ${r.dinilai} running`
+            : `${r.terbaca} dari ${r.dinilai} running, ${r.dinilai - r.terbaca} tidak terbaca`;
+    } else {
+      const tingkat = URUTAN_ALARM.filter((t) => (r.perTingkat[t] ?? 0) > 0)
+        .map((t) => `${r.perTingkat[t]} ${sebut(t)}`)
         .join(", ");
       const rentang = r.awalAlarm === r.akhirAlarm ? r.awalAlarm : `${r.awalAlarm}–${r.akhirAlarm}`;
-      isi.push(`${tingkat} dari ${r.dinilai} running (${rentang}) · maks ${mm(r.maksMm)}`);
+      isi = `${tingkat} dari ${r.dinilai} running · maks ${mm(r.maksMm)} di jam ${rentang}`;
     }
-    const ekor: string[] = [];
-    if (r.pulih.length > 0) ekor.push(`pulih ${r.pulih.join(", ")}`);
-    if (alarm(r.akhir)) ekor.push(`masih ${r.akhir}`);
-    if (isi.length === 0) {
-      baris.push(`${o.label(r.idPrisma).padEnd(lebar)}  ${ekor.join(" · ")}`);
-    } else {
-      baris.push(`${o.label(r.idPrisma).padEnd(lebar)}  ${isi[0]}`);
-      if (ekor.length > 0) baris.push(`${spasi}${ekor.join(" · ")}`);
-    }
-  }
-  const lain = o.rekap.filter((r) => !ada.includes(r));
-  if (lain.length > 0) {
-    baris.push("");
-    const takTerbaca = lain.filter((r) => r.dinilai > 0 && r.terbaca === 0);
-    baris.push(
-      takTerbaca.length === 0
-        ? "Prisma lain Normal."
-        : `Prisma lain Normal; tidak terbaca sejam ini: ${takTerbaca.map((r) => o.label(r.idPrisma)).join(", ")}.`
-    );
+    // Masuk alarm dari Normal sudah terbaca dari rentang jamnya; yang disebut
+    // pulih, naik level, dan turun level.
+    const kejadian = r.peristiwa.flatMap((p) => {
+      if (p.ke === "Normal") return [`${p.jam} pulih`];
+      if (p.dari === "Normal") return [];
+      return indeksStatus(p.ke) > indeksStatus(p.dari)
+        ? [`naik level ${sebut(p.ke)} di jam ${p.jam}`]
+        : [`turun ke ${sebut(p.ke)} di jam ${p.jam}`];
+    });
+    baris.push(`${nama}  ${isi}${kejadian.length > 0 ? `, ${kejadian.join(", ")}` : ""} (${sebut(r.akhir)})`);
   }
   baris.push("");
   baris.push(
-    `Hanya status alarm resmi (${o.konfirmasiSesi} running beruntun). Bacaan yang sempat lewat ambang tanpa memicu alarm dihitung Normal.`
+    `Waspada/siaga/awas = alarm resmi (${o.konfirmasiSesi} running beruntun; siaga/awas bisa langsung). Bacaan sesaat di atas ambang dihitung aman.`
   );
   return baris.join("\n");
 }

@@ -61,13 +61,11 @@ const teks = susunRingkasanAlarmJam({
 const baris = teks.split("\n");
 cek("judul", baris[0], "*Ringkasan 17.00–18.00 · Kolam BPP 1-4*");
 cek("tanggal + jumlah running", baris[1], "1 Des 2026 · 6 running");
-cek("baris DF2", baris[3], "DF2 (P2)  Waspada 3 dari 6 running (17.21–17.41) · maks 29 mm");
-cek("baris pulih DF2 di bawahnya", baris[4], "          pulih 17.51");
-cek("baris DF5", baris[5], "DF5 (P4)  Waspada 2 dari 6 running (17.41–17.51) · maks 31 mm");
-cek("DF5 masih Waspada", baris[6], "          masih Waspada");
-cek("DF1 tidak ditulis", teks.includes("DF1"), false);
-cek("prisma lain + tidak terbaca", baris[8], "Prisma lain Normal; tidak terbaca sejam ini: DF8 (P8).");
-cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Hanya status alarm resmi (3 running beruntun)"), true);
+cek("DF1 lewat ambang tanpa alarm ditulis aman", baris[3], "DF1 (P1)  6 dari 6 running (aman)");
+cek("DF2 waspada lalu pulih", baris[4], "DF2 (P2)  3 waspada dari 6 running · maks 29 mm di jam 17.21–17.41, 17.51 pulih (aman)");
+cek("DF5 masih waspada", baris[5], "DF5 (P4)  2 waspada dari 6 running · maks 31 mm di jam 17.41–17.51 (waspada)");
+cek("DF8 tidak terbaca", baris[6], "DF8 (P8)  tidak terbaca di 6 running (aman)");
+cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Waspada/siaga/awas = alarm resmi (3 running beruntun"), true);
 
 // Alarm dari jam sebelumnya lalu pulih di running pertama: hanya baris pulih.
 {
@@ -78,7 +76,7 @@ cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Hanya status
     [t("P2", "18:01", "Normal")]
   );
   const s = susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 18:00:00", jumlahRunning: 2, rekap: r, konfirmasiSesi: 3, label }) ?? "";
-  cek("pulih saja", s.split("\n")[3], "DF2 (P2)  pulih 18.01");
+  cek("pulih di running pertama", s.split("\n")[3], "DF2 (P2)  2 dari 2 running, 18.01 pulih (aman)");
 }
 
 // Alarm sepanjang jam (dari jam sebelumnya): tetap dilaporkan tiap jam.
@@ -90,6 +88,14 @@ cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Hanya status
     []
   );
   cek("Siaga sepanjang jam", [r[0].perTingkat, r[0].akhir, r[0].maksMm], [{ Siaga: 2 }, "Siaga", 30]);
+}
+
+// Prisma nonaktif sepanjang jam disebut nonaktif.
+{
+  const r = rekapAlarmJam([jalan("21:01", [b("P2", 30)])], ["P1", "P2"], new Map<string, StatusLabel>([["P2", "Waspada"]]), []);
+  const s = (susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 21:00:00", jumlahRunning: 1, rekap: r, konfirmasiSesi: 3, label }) ?? "").split("\n");
+  cek("nonaktif", s[3], "DF1 (P1)  nonaktif");
+  cek("turun ke waspada", rekapAlarmJam([jalan("22:01", [b("P2", 30)])], ["P2"], new Map<string, StatusLabel>([["P2", "Siaga"]]), [t("P2", "22:01", "Waspada")])[0].peristiwa, [{ jam: "22.01", dari: "Siaga", ke: "Waspada" }]);
 }
 
 // Jam yang tidak ada alarm resmi dan tidak ada pulih: tidak dikirim, walau bacaannya lewat ambang.
@@ -107,7 +113,11 @@ cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Hanya status
     [t("P8", "20:11", "Siaga")]
   );
   const s = susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 20:00:00", jumlahRunning: 3, rekap: r, konfirmasiSesi: 3, label }) ?? "";
-  cek("Siaga + Waspada", s.split("\n")[3], "DF8 (P8)  Siaga 2, Waspada 1 dari 3 running (20.01–20.21) · maks 72 mm");
+  cek(
+    "naik level siaga",
+    s.split("\n")[3],
+    "DF8 (P8)  1 waspada, 2 siaga dari 3 running · maks 72 mm di jam 20.01–20.21, naik level siaga di jam 20.11 (siaga)"
+  );
   cek("jam 23.00–00.00", (susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 23:00:00", jumlahRunning: 3, rekap: r, konfirmasiSesi: 3, label }) ?? "").split("\n")[0], "*Ringkasan 23.00–00.00 · X*");
 }
 
