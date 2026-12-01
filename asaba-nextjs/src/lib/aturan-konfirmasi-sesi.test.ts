@@ -8,9 +8,12 @@ import {
   naikLangsung,
   geserTerkonfirmasi,
   KONFIRMASI_SESI_BAWAAN,
+  nilaiTurun,
   pemicuKonfirmasi,
+  pilihPenilaian,
   validasiKonfirmasiSesi,
 } from "./aturan-konfirmasi-sesi";
+import type { StatusLabel } from "./ambang";
 
 assert.equal(KONFIRMASI_SESI_BAWAAN, 2);
 assert.equal(validasiKonfirmasiSesi(2), null);
@@ -112,5 +115,42 @@ assert.deepEqual(pemicuKonfirmasi(170, [30], 2, true), { nilaiMm: 170, bolehNaik
 assert.deepEqual(pemicuKonfirmasi(170, [], 2, true), { nilaiMm: 170, bolehNaik: true });
 // Tanpa langsung tetap aturan terkecil dari N.
 assert.deepEqual(pemicuKonfirmasi(170, [30], 2, false), { nilaiMm: 30, bolehNaik: true });
+
+
+// ── Turun dan pulih: N tembakan beruntun di bawah ambang (1 Des 2026) ──
+assert.equal(nilaiTurun(20, [29], 2), 29, "terbesar dari N");
+assert.equal(nilaiTurun(20, [null], 2), null, "belum cukup tembakan: turun ditahan");
+assert.equal(nilaiTurun(20, [], 1), 20, "N = 1: tembakan ini saja");
+{
+  const AMBANG: AmbangSite = { geser: { normalMax: 25, waspadaMax: 60, siagaMax: 150 }, laju: KOLAM.laju };
+  /** Tingkat sesudah tiap tembakan, dengan aturan yang sama dengan evaluasi-siklus.ts. */
+  const jalankan = (bacaan: number[], n: number): StatusLabel[] => {
+    let keadaan = keadaanAwal();
+    const hasil: StatusLabel[] = [];
+    bacaan.forEach((mm, i) => {
+      const sebelumnya = Array.from({ length: n - 1 }, (_, j) => bacaan[i - 1 - j] ?? null);
+      const pemicu = pemicuKonfirmasi(mm, sebelumnya, n);
+      const p = pilihPenilaian({ tingkat: keadaan.tingkat, naik: pemicu.nilaiMm, turun: nilaiTurun(mm, sebelumnya, n), sekarang: mm, ambang: AMBANG });
+      keadaan =
+        p.arah === "tahan"
+          ? { ...keadaan, tingkatCalon: null, hitungCalon: 0 }
+          : nilaiPeredam({ keadaan, nilaiMm: p.nilaiMm, ambang: AMBANG, sekarangMs: i * 600_000, bolehNaik: pemicu.bolehNaik, kebijakan: { konfirmasiPulih: 1, histeresisRasio: 0 } }).keadaan;
+      hasil.push(keadaan.tingkat);
+    });
+    return hasil;
+  };
+  // Kasus yang dilaporkan: sekali turun lalu naik lagi TIDAK pulih.
+  assert.deepEqual(jalankan([28, 29, 20, 30, 31], 2), ["Normal", "Waspada", "Waspada", "Waspada", "Waspada"]);
+  // Dua tembakan beruntun di bawah ambang: pulih di tembakan kedua.
+  assert.deepEqual(jalankan([28, 29, 20, 19], 2), ["Normal", "Waspada", "Waspada", "Normal"]);
+  // Naik lagi di tengah: hitungan pulih mulai dari awal.
+  assert.deepEqual(jalankan([28, 29, 20, 30, 21, 19], 2), ["Normal", "Waspada", "Waspada", "Waspada", "Waspada", "Normal"]);
+  // Di bawah ambang tetap pulih walau dekat ambang (tanpa margin histeresis).
+  assert.deepEqual(jalankan([28, 29, 24.9, 24.8], 2), ["Normal", "Waspada", "Waspada", "Normal"]);
+  // N = 3: tiga beruntun untuk naik dan untuk pulih.
+  assert.deepEqual(jalankan([28, 29, 30, 20, 19, 18], 3), ["Normal", "Normal", "Waspada", "Waspada", "Waspada", "Normal"]);
+  // Siaga turun ke Waspada juga butuh N beruntun di bawah ambang Siaga.
+  assert.deepEqual(jalankan([70, 70, 40, 70, 40, 40], 2), ["Normal", "Siaga", "Siaga", "Siaga", "Siaga", "Waspada"]);
+}
 
 console.log("aturan-konfirmasi-sesi.test.ts: semua lolos");

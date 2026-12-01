@@ -11,9 +11,9 @@
  * Aturannya: nilai yang dibandingkan dengan ambang = pergeseran TERKECIL dari N
  * tembakan sah terakhir prisma itu (sesi ini dan N−1 sebelumnya). Jadi untuk
  * naik ke Waspada, semua N harus Waspada atau lebih. Waspada lalu Siaga diakui
- * Waspada; Siaga baru diakui sesudah N tembakan Siaga beruntun. Turun tidak
- * ditahan: satu tembakan Normal sudah cukup (histeresis di peredam.ts tetap
- * berlaku).
+ * Waspada; Siaga baru diakui sesudah N tembakan Siaga beruntun. (Dulu: turun
+ * tidak ditahan, satu tembakan Normal sudah cukup — diganti 1 Des 2026, lihat
+ * di bawah.)
  *
  * Sesi yang tidak menembak prisma itu (sesi terhenti, gagal bidik, bacaan tak
  * wajar) dilewati — di uji 27 Nov tiga dari sepuluh sesi hanya menembak P1/P2.
@@ -38,8 +38,15 @@
  * Waspada yang menunggu N tembakan. Setelan t_site.siaga_awas_langsung
  * (migrasi 033), bawaan nyala. Harganya: satu tembakan liar yang melewati
  * ambang Siaga langsung membunyikan Siaga.
+ *
+ * Turun dan pulih (diubah 1 Des 2026): kebalikannya — nilai TERBESAR dari N
+ * tembakan terakhir, jadi pulih ke Normal hanya bila N tembakan beruntun
+ * semuanya di bawah ambang. Sebelumnya turun memakai nilai terkecil yang sama
+ * dengan naik, dan satu tembakan rendah ikut terhitung di sesi berikutnya:
+ * dengan N = 2, Waspada 28, 29 lalu 20, 30 sudah pulih di tembakan 30 padahal
+ * bacaannya naik lagi. Lihat nilaiTurun() dan pilihPenilaian().
  */
-import { indeksStatus, type StatusLabel } from "@/lib/ambang";
+import { type AmbangSite, indeksStatus, statusPergeseran, type StatusLabel } from "@/lib/ambang";
 
 export const KONFIRMASI_SESI_BAWAAN = 2;
 export const KONFIRMASI_SESI_MIN = 1;
@@ -112,4 +119,48 @@ export function geserTerkonfirmasi(
   const dipakai = sebelumnya.slice(0, perlu);
   if (dipakai.length < perlu || dipakai.some((v) => v === null)) return null;
   return Math.min(sekarang, ...(dipakai as number[]));
+}
+
+/**
+ * Nilai untuk menilai TURUN: terbesar dari tembakan ini dan N−1 tembakan sah
+ * sebelumnya, jadi turun hanya bila semuanya di bawah. Null bila belum ada N−1
+ * tembakan sah sebelumnya — turun ditahan.
+ */
+export function nilaiTurun(sekarang: number, sebelumnya: ReadonlyArray<number | null>, sesi: number): number | null {
+  const perlu = sesiSebelumnyaPerlu(sesi);
+  const sah = sebelumnya.slice(0, perlu).filter((v): v is number => v !== null && Number.isFinite(v));
+  return sah.length === perlu ? Math.max(sekarang, ...sah) : null;
+}
+
+export interface Penilaian {
+  /** "naik"/"turun" = serahkan ke peredam dengan `nilaiMm`; "tahan" = tingkat tetap, calon dibatalkan. */
+  arah: "naik" | "turun" | "tahan";
+  /** Nilai yang disimpan dan dikirim untuk prisma ini di siklus ini. */
+  nilaiMm: number;
+}
+
+/**
+ * Nilai mana yang menentukan tingkat prisma di siklus ini.
+ *
+ * - Naik: terkecil dari N tembakan (pemicuKonfirmasi) melewati tingkat sekarang.
+ * - Prisma Normal: selalu jalur naik — terkecil itulah nilainya, seperti dulu.
+ * - Turun: terbesar dari N tembakan (nilaiTurun) di bawah tingkat sekarang.
+ * - Selain itu tahan: tingkat sekarang tetap dan calon perubahan dibatalkan;
+ *   nilai yang dicatat bacaan tembakan ini.
+ */
+export function pilihPenilaian(o: {
+  tingkat: StatusLabel;
+  /** Nilai pemicu naik (pemicuKonfirmasi). */
+  naik: number;
+  /** Nilai turun (nilaiTurun), null = belum cukup tembakan. */
+  turun: number | null;
+  /** Bacaan tembakan ini. */
+  sekarang: number;
+  ambang: AmbangSite;
+}): Penilaian {
+  const tingkat = (v: number) => indeksStatus(statusPergeseran(v, o.ambang));
+  const kini = indeksStatus(o.tingkat);
+  if (o.tingkat === "Normal" || tingkat(o.naik) > kini) return { arah: "naik", nilaiMm: o.naik };
+  if (o.turun !== null && tingkat(o.turun) < kini) return { arah: "turun", nilaiMm: o.turun };
+  return { arah: "tahan", nilaiMm: o.sekarang };
 }

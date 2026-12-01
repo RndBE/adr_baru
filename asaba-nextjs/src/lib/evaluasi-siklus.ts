@@ -41,8 +41,14 @@ import { type AmbangSite, type StatusLabel, indeksStatus, statusPergeseran } fro
 import { tingkatSite } from "@/lib/ews";
 import { catatKejadian, sinkronEws, teksWaktuDb } from "@/lib/kejadian-alarm";
 import { prismaPuncak } from "@/lib/aturan-kejadian";
-import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type KeadaanPrisma } from "@/lib/peredam";
-import { naikLangsung, pemicuKonfirmasi, sesiSebelumnyaPerlu } from "@/lib/aturan-konfirmasi-sesi";
+import { batasTakWajarMm, keadaanAwal, nilaiPeredam, type HasilPeredam, type KeadaanPrisma } from "@/lib/peredam";
+import {
+  naikLangsung,
+  nilaiTurun,
+  pemicuKonfirmasi,
+  pilihPenilaian,
+  sesiSebelumnyaPerlu,
+} from "@/lib/aturan-konfirmasi-sesi";
 import { labelPrisma, petaNamaPrisma } from "@/lib/label-prisma";
 import { teksTembakanGagal } from "@/lib/laporan-wa";
 import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
@@ -444,18 +450,32 @@ export async function evaluasiSiklus(opsi: {
         cfg.konfirmasiSesi,
         cfg.siagaAwasLangsung && naikLangsung(statusPergeseran(mmSekarang, ambangPrisma))
       );
-      const mm = pemicu.nilaiMm;
-
-      const hasil = nilaiPeredam({
-        keadaan: lama,
-        nilaiMm: mm,
+      // Turun dan pulih: terbesar dari N tembakan, jadi N tembakan beruntun
+      // harus semuanya di bawah ambang (diminta 1 Des 2026). Lihat
+      // pilihPenilaian() di aturan-konfirmasi-sesi.ts.
+      const penilaian = pilihPenilaian({
+        tingkat: lama.tingkat,
+        naik: pemicu.nilaiMm,
+        turun: nilaiTurun(mmSekarang, sebelumnya, cfg.konfirmasiSesi),
+        sekarang: mmSekarang,
         ambang: ambangPrisma,
-        sekarangMs,
-        bolehNaik: pemicu.bolehNaik,
-        // Pulih ke Normal menunggu N running Normal beruntun, N sama dengan
-        // konfirmasi naik Waspada (konfirmasi_sesi site).
-        kebijakan: { konfirmasiPulih: cfg.konfirmasiSesi },
       });
+      const mm = penilaian.nilaiMm;
+
+      const hasil: HasilPeredam =
+        penilaian.arah === "tahan"
+          ? { keadaan: { ...lama, tingkatCalon: null, hitungCalon: 0 }, diakui: null, kirim: false, alasan: "tidak-berubah" }
+          : nilaiPeredam({
+              keadaan: lama,
+              nilaiMm: mm,
+              ambang: ambangPrisma,
+              sekarangMs,
+              bolehNaik: pemicu.bolehNaik,
+              // Jendela N tembakan sudah memastikan turun/pulih: tidak perlu
+              // menunggu siklus lagi, dan "di bawah ambang" berarti di bawah
+              // ambang — tanpa margin histeresis.
+              kebijakan: { konfirmasiPulih: 1, histeresisRasio: 0 },
+            });
       // Tingkat yang DIAKUI, bukan yang barusan terukur — sama dengan yang
       // dipakai memutuskan pesan, supaya daftar dan judulnya tidak bercerita beda.
       semua.push({ idPrisma, tingkat: hasil.keadaan.tingkat, nilaiMm: mm });
