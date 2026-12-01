@@ -51,6 +51,38 @@ export default function RiwayatAlarmPage() {
   );
 }
 
+/**
+ * Catatan kejadian sebagai poin-poin (diminta 1 Des 2026): tiap baris catatan —
+ * yang ditulis sistem ("[1 Des 07:55] Alarm menyala lagi …") maupun yang
+ * diketik petugas — satu poin. Jam di depan baris sistem dibuat redup supaya
+ * isinya yang terbaca dulu. Satu baris saja: tanpa poin.
+ */
+function CatatanPoin({ catatan }: { catatan: string | null }) {
+  const poin = (catatan ?? "")
+    .split("\n")
+    .map((b) => b.trim())
+    .filter(Boolean);
+  if (poin.length === 0) return null;
+  const isi = (b: string) => {
+    const m = b.match(/^(…?\[[^\]]{1,40}\])\s*(.*)$/);
+    return m ? (
+      <>
+        <span className="font-mono text-(--ink-3)">{m[1]}</span> {m[2]}
+      </>
+    ) : (
+      b
+    );
+  };
+  if (poin.length === 1) return <span className="whitespace-pre-line">{isi(poin[0])}</span>;
+  return (
+    <ul className="flex list-disc flex-col gap-1 pl-4 marker:text-(--ink-3)">
+      {poin.map((b, i) => (
+        <li key={i}>{isi(b)}</li>
+      ))}
+    </ul>
+  );
+}
+
 function fmtMm(v: number | null): string {
   return v == null ? "" : `${Math.round(v).toLocaleString("id-ID")} mm`;
 }
@@ -245,8 +277,8 @@ function IsiRiwayat() {
                       <span className="text-(--ink-3)">—</span>
                     )}
                   </td>
-                  <td className="max-w-[18rem] px-3 py-2.5 text-xs leading-relaxed whitespace-pre-line text-(--ink-2)">
-                    {k.catatan ?? ""}
+                  <td className="max-w-[18rem] px-3 py-2.5 text-xs leading-relaxed text-(--ink-2)">
+                    <CatatanPoin catatan={k.catatan} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
                     {hanyaLihat ? (
