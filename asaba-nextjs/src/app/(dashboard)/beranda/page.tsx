@@ -5,7 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Box, Loader2, Map as MapIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
-import { useAcuanR0, useDeformasi, useLogKontrol, useLoggerDetail, useLoggers } from "@/hooks/use-api";
+import {
+  useAcuanR0,
+  useDeformasi,
+  useLogKontrol,
+  useLoggerDetail,
+  useLoggers,
+  useStatusPrismaDasbor,
+} from "@/hooks/use-api";
 import { POS_RTS_TANPA_NAMA, useSites, type SiteRow } from "@/hooks/use-sites";
 import {
   Chip,
@@ -19,7 +26,7 @@ import {
 } from "@/components/monitoring/panel";
 import { RtsConsole } from "@/components/monitoring/rts-console";
 import { SessionList } from "@/components/monitoring/session-list";
-import { SessionTable } from "@/components/monitoring/session-table";
+import { StatusPrismaTable } from "@/components/monitoring/status-prisma-table";
 import { SitePlan } from "@/components/monitoring/site-plan";
 import { ElevationProfile } from "@/components/monitoring/elevation-profile";
 import {
@@ -192,6 +199,10 @@ function RtsDashboard({
   // Langsung dari server: daftar 30 sesi di atas hanya mencakup ±5 jam, dan R0
   // biasanya jauh lebih tua dari itu.
   const { r0Log } = useAcuanR0(site);
+  // Panel status: tingkat alarm resmi + tembakan penentunya (bukan hasil satu
+  // running — itu di Hasil Pengukuran). Diminta 1 Des 2026.
+  const { status: statusDasbor, isLoading: statusLoading } = useStatusPrismaDasbor(site, activeLog);
+  const statusMenahan = statusLoading && statusDasbor !== null && statusDasbor.idLog !== activeLog;
   const sesiKosong = !logsLoading && typedLogs.length === 0;
 
   const bukaHasil = (view: "Tabel" | "Peta", log: string | null = activeLog) =>
@@ -292,7 +303,7 @@ function RtsDashboard({
 
         <Panel className="rise-in xl:col-span-9 xl:h-[480px]" style={{ animationDelay: "180ms" }}>
           <PanelHeader
-            title="Hasil running"
+            title="Status prisma"
             actions={
               <>
                 <button
@@ -319,21 +330,23 @@ function RtsDashboard({
             }
           >
             <Chip mono>{activeRow ? fmtDate(activeRow.datetime) : "—"}</Chip>
-            <Chip>
-              <span className="font-mono tabular-nums">{prisma.length}</span>&nbsp;prisma
-            </Chip>
+            {statusDasbor && (
+              <Chip>
+                naik {statusDasbor.konfirmasiNaik} · pulih {statusDasbor.konfirmasiPulih} running
+              </Chip>
+            )}
             {r0Log && <span>acuan R0 {fmtTanggal(r0Log.datetime)}</span>}
           </PanelHeader>
           <div className="flex max-h-[480px] min-h-0 flex-1 flex-col xl:max-h-none">
-            <SessionTable
-              prisma={prisma}
-              loading={defLoading}
+            <StatusPrismaTable
+              data={statusDasbor}
+              loading={statusLoading}
               kosong={sesiKosong}
-              redup={menahan}
+              redup={statusMenahan}
             />
           </div>
           <PanelFooter>
-            <LinkLanjut onClick={() => bukaHasil("Tabel")}>Lihat semua hasil</LinkLanjut>
+            <LinkLanjut onClick={() => bukaHasil("Tabel")}>Lihat hasil per running</LinkLanjut>
           </PanelFooter>
         </Panel>
       </div>

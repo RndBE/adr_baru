@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { hitungStatusRts } from "@/lib/status-rts";
 import type { IntervalGabungan } from "@/lib/interval-gabungan";
+import type { StatusLabel } from "@/lib/ambang";
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
@@ -174,6 +175,37 @@ export function useDeformasi(
     isLoading,
     isError: !!error || data?.success === false,
     mutate,
+  };
+}
+
+/** Kondisi prisma untuk panel Dashboard — lihat @/lib/status-prisma-dasbor. */
+export interface StatusPrismaDasborInfo {
+  idLog: string;
+  waktu: string;
+  konfirmasiNaik: number;
+  konfirmasiPulih: number;
+  prisma: Array<{
+    idPrisma: string;
+    nama: string;
+    status: StatusLabel;
+    sejak: string | null;
+    tembakan: Array<{ idLog: string; waktu: string; mm: number; tingkat: StatusLabel | null }>;
+    batasWaspadaMm: number | null;
+    nonaktif: string | null;
+  }>;
+}
+
+/** Status alarm resmi tiap prisma sesudah running `idLog`, dengan tembakan penentunya. */
+export function useStatusPrismaDasbor(site: string | null, idLog: string | null) {
+  const { data, error, isLoading } = useSWR(
+    site && idLog ? `/api/status-prisma?${new URLSearchParams({ site, id_log: idLog })}` : null,
+    fetcher,
+    { revalidateOnFocus: false, dedupingInterval: 30000, keepPreviousData: true }
+  );
+  return {
+    status: (data?.data ?? null) as StatusPrismaDasborInfo | null,
+    isLoading,
+    isError: !!error || data?.success === false,
   };
 }
 
