@@ -11,7 +11,6 @@ import {
   useLogKontrol,
   useLoggerDetail,
   useLoggers,
-  usePergeseranMaks,
   useStatusPrismaDasbor,
 } from "@/hooks/use-api";
 import { POS_RTS_TANPA_NAMA, useSites, type SiteRow } from "@/hooks/use-sites";
@@ -203,9 +202,20 @@ function RtsDashboard({
   // running — itu di Hasil Pengukuran). Diminta 1 Des 2026.
   const { status: statusDasbor, isLoading: statusLoading } = useStatusPrismaDasbor(site, activeLog);
   const statusMenahan = statusLoading && statusDasbor !== null && statusDasbor.idLog !== activeLog;
-  // Pergeseran terbesar dari SELURUH data sejak R0, bukan running terpilih
-  // (diminta 1 Des 2026). Dibaca ulang tiap running baru masuk.
-  const { maks: geserMaks, isLoading: geserMaksLoading } = usePergeseranMaks(site, typedLogs[0]?.id_log ?? null);
+  // Pergeseran terbesar di antara tembakan yang tampil di panel Status prisma
+  // (N tembakan terakhir tiap prisma), prisma mana dan kapan — diminta 1 Des
+  // 2026: "yang paling besar pergeserannya, itu yang dimunculkan". Prisma
+  // nonaktif tidak ikut.
+  const geserMaks = useMemo(() => {
+    let m: { idPrisma: string; nama: string; mm: number; waktu: string } | null = null;
+    for (const p of statusDasbor?.prisma ?? []) {
+      if (p.nonaktif) continue;
+      for (const t of p.tembakan) {
+        if (!m || t.mm > m.mm) m = { idPrisma: p.idPrisma, nama: p.nama, mm: t.mm, waktu: t.waktu };
+      }
+    }
+    return m;
+  }, [statusDasbor]);
   const sesiKosong = !logsLoading && typedLogs.length === 0;
 
   const bukaHasil = (view: "Tabel" | "Peta", log: string | null = activeLog) =>
@@ -380,9 +390,8 @@ function RtsDashboard({
               value={typedLogs[0] ? fmtTanggal(typedLogs[0].datetime) : "—"}
               sub={typedLogs[0] ? `pukul ${fmtJam(typedLogs[0].datetime)}` : "belum ada running"}
             />
-            {/* Pergeseran resultan (horizontal) terbesar dari SELURUH tembakan
-                sejak R0, prisma mana dan kapan — menggantikan kecepatan maks.
-                harian (diminta 1 Des 2026). Lihat @/lib/pergeseran-maks. */}
+            {/* Terbesar dari "Pergeseran N tembakan terakhir" di panel Status
+                prisma — menggantikan kecepatan maks. harian (1 Des 2026). */}
             <StatBaris
               label="Pergeseran terbesar dari R0 (mm)"
               value={fmt(geserMaks?.mm ?? null)}
@@ -391,10 +400,10 @@ function RtsDashboard({
                   <span className="truncate">
                     {geserMaks.nama.replace(/_/g, " ")} ({geserMaks.idPrisma}) · {fmtDate(geserMaks.waktu)}
                   </span>
-                ) : geserMaksLoading ? (
+                ) : statusLoading ? (
                   "memuat…"
                 ) : (
-                  "belum ada tembakan sejak R0"
+                  "belum ada tembakan terbaca"
                 )
               }
             />
