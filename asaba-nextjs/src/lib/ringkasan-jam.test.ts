@@ -7,6 +7,7 @@ import {
   jumlahAlarm,
   rekapAlarmJam,
   susunRingkasanAlarmJam,
+  tingkatAwalMundur,
   type BacaanRunning,
   type RunningJam,
   type TransisiTingkat,
@@ -119,6 +120,21 @@ cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Waspada/siag
     "DF8 (P8)  1 waspada, 2 siaga dari 3 running · maks 72 mm di jam 20.01–20.21, naik level siaga di jam 20.11 (siaga)"
   );
   cek("jam 23.00–00.00", (susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 23:00:00", jumlahRunning: 3, rekap: r, konfirmasiSesi: 3, label }) ?? "").split("\n")[0], "*Ringkasan 23.00–00.00 · X*");
+}
+
+
+// Tingkat awal dihitung mundur dari status sekarang (kasus 1 Des 2026: catatan
+// Siaga DF6 dari 17 September basi, statusnya sekarang Normal).
+{
+  const sekarang = new Map<string, StatusLabel>([["P7", "Normal"], ["P2", "Waspada"], ["P8", "Normal"]]);
+  const awal = tingkatAwalMundur(sekarang, [
+    { idPrisma: "P8", dari: "Normal" }, // 09:01 Normal -> Waspada
+    { idPrisma: "P8", dari: "Waspada" }, // 09:21 Waspada -> Normal
+  ]);
+  cek("tanpa perubahan sejak awal jam: status sekarang", awal.get("P7"), "Normal");
+  cek("Waspada sepanjang jam", awal.get("P2"), "Waspada");
+  cek("dua perubahan: dari yang paling awal", awal.get("P8"), "Normal");
+  cek("prisma tanpa status: tidak ada (Normal)", awal.get("P9"), undefined);
 }
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);

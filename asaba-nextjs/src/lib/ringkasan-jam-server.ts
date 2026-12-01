@@ -31,6 +31,7 @@ import {
   jumlahAlarm,
   rekapAlarmJam,
   susunRingkasanAlarmJam,
+  tingkatAwalMundur,
 } from "@/lib/ringkasan-jam";
 import { bacaNonaktif } from "@/lib/prisma-nonaktif";
 import { nonaktifPada } from "@/lib/aturan-prisma-nonaktif";
@@ -191,25 +192,36 @@ export async function bacaRunningRentang(site: string, mulai: string, akhir: str
 }
 
 /**
- * Tingkat alarm resmi dari perubahan yang tercatat (log_peringatan), dipilah
- * menurut jam mulai running yang mencatatnya: sebelum `mulai` jadi tingkat awal
- * tiap prisma (yang terakhir), dalam [mulai, akhir) jadi transisi jam itu.
+ * Tingkat alarm resmi tiap prisma: di awal jam, dan perubahan dalam [mulai, akhir).
+ *
+ * Tingkat awal dihitung MUNDUR dari status sekarang (status_prisma), lewat
+ * perubahan yang dicatat sejak `mulai` (tingkatAwalMundur). Bukan maju dari
+ * catatan perubahan terakhir sebelum `mulai`: mengganti R0 menghapus
+ * status_prisma tanpa mencatat apa pun, jadi catatan lama bisa basi. Kasus
+ * 1 Des 2026: DF6 (P7) tertulis "6 siaga dari 6 running" karena catatan
+ * terakhirnya Siaga dari uji coba 17 September, padahal statusnya Normal.
  */
 async function bacaTingkatResmi(site: string, mulai: string, akhir: string) {
-  const baris = await prisma.$queryRaw<Array<{ id_prisma: string; id_log: string; ke: string; waktu_sesi: string }>>`
-    SELECT lp.id_prisma, lp.id_log, lp.ke, DATE_FORMAT(l.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi
-    FROM log_peringatan lp JOIN log_kontrol l ON l.id_log = lp.id_log
-    WHERE lp.site = ${site} AND l.datetime < ${akhir}
-    ORDER BY lp.id ASC
-  `;
-  const awal = new Map<string, StatusLabel>();
-  const transisi: TransisiTingkat[] = [];
-  for (const b of baris) {
+  const [sekarang, baris] = await Promise.all([
+    prisma.statusPrisma.findMany({ where: { site }, select: { id_prisma: true, tingkat: true } }),
+    prisma.$queryRaw<Array<{ id_prisma: string; id_log: string; dari: string; ke: string; waktu_sesi: string }>>`
+      SELECT lp.id_prisma, lp.id_log, lp.dari, lp.ke, DATE_FORMAT(l.datetime, '%Y-%m-%d %H:%i:%s') AS waktu_sesi
+      FROM log_peringatan lp JOIN log_kontrol l ON l.id_log = lp.id_log
+      WHERE lp.site = ${site} AND l.datetime >= ${mulai}
+      ORDER BY lp.id ASC
+    `,
+  ]);
+  const petaSekarang = new Map<string, StatusLabel>();
+  for (const s of sekarang) petaSekarang.set(s.id_prisma, asStatusLabel(s.tingkat) ?? "Normal");
+  const sah = baris.flatMap((b) => {
+    const dari = asStatusLabel(b.dari);
     const ke = asStatusLabel(b.ke);
-    if (!ke) continue;
-    if (b.waktu_sesi < mulai) awal.set(b.id_prisma, ke);
-    else transisi.push({ idPrisma: b.id_prisma, idLog: b.id_log, ke });
-  }
+    return dari && ke ? [{ idPrisma: b.id_prisma, idLog: b.id_log, dari, ke, waktuSesi: b.waktu_sesi }] : [];
+  });
+  const awal = tingkatAwalMundur(petaSekarang, sah);
+  const transisi: TransisiTingkat[] = sah
+    .filter((b) => b.waktuSesi < akhir)
+    .map((b) => ({ idPrisma: b.idPrisma, idLog: b.idLog, ke: b.ke }));
   return { awal, transisi };
 }
 

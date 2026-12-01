@@ -112,6 +112,22 @@ export function rekapAlarmJam(
   });
 }
 
+/**
+ * Tingkat resmi tiap prisma di awal jam, dihitung mundur: mulai dari status
+ * sekarang, lalu untuk setiap perubahan yang dicatat SEJAK awal jam (terbaru
+ * dulu) tingkat sebelumnya adalah `dari`-nya. Prisma tanpa status = Normal.
+ *
+ * @param sejakAwal perubahan sejak awal jam sampai sekarang, urut dicatat (lama dulu)
+ */
+export function tingkatAwalMundur(
+  sekarang: ReadonlyMap<string, StatusLabel>,
+  sejakAwal: ReadonlyArray<{ idPrisma: string; dari: StatusLabel }>
+): Map<string, StatusLabel> {
+  const hasil = new Map(sekarang);
+  for (let i = sejakAwal.length - 1; i >= 0; i--) hasil.set(sejakAwal[i].idPrisma, sejakAwal[i].dari);
+  return hasil;
+}
+
 /** Banyak running berstatus alarm resmi. */
 export function jumlahAlarm(r: RekapAlarm): number {
   return Object.values(r.perTingkat).reduce<number>((a, n) => a + (n ?? 0), 0);
