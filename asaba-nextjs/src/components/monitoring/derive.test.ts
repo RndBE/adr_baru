@@ -125,6 +125,16 @@ function baris(t: PengukuranRow["temp_tembak"]): PengukuranRow {
   const daftar2 = ringkasPrisma([{ ...df5(23, 2.17), id_prisma: "P1", nama_prisma: "DF1" }, df5(25, 8.43)], AMBANG_20);
   const b2 = ambangBerikutPrisma(daftar2, AMBANG_20);
   cek("ambang berikut: prisma Waspada didahulukan walau lebih kecil", b2 && { label: b2.label, nilai: Math.round(b2.nilai * 100) / 100 }, { label: "Siaga", nilai: 62.17 });
+
+  // Status resmi (Dashboard, 1 Des 2026): tingkat alarm, bukan bacaan running ini.
+  const sesaat = { ...df5(34.2, 8.43), status_resmi: "Normal" };
+  cek("resmi: bacaan Waspada sesaat tetap Normal", ringkasPrisma([sesaat], AMBANG_20, { statusResmi: true })[0].status, "Normal");
+  cek("resmi: tanpa opsi tetap per running", ringkasPrisma([sesaat], AMBANG_20)[0].status, "Waspada");
+  const belumPulih = { ...df5(20.2, 8.43), status_resmi: "Waspada" };
+  cek("resmi: di bawah ambang tapi belum pulih tetap Waspada", ringkasPrisma([belumPulih], AMBANG_20, { statusResmi: true })[0].status, "Waspada");
+  cek("resmi: respons lama tanpa status_resmi = per running", ringkasPrisma([df5(34.2, 8.43)], AMBANG_20, { statusResmi: true })[0].status, "Waspada");
+  const gagalTembak: PengukuranRow = { id_prisma: "P4", nama_prisma: "DF5", status_resmi: "Waspada", temp_tembak: { E1: 0, N1: 0, Z1: 0 } };
+  cek("resmi: gagal ditembak tetap tanpa status", ringkasPrisma([gagalTembak], AMBANG_20, { statusResmi: true })[0].status, null);
 }
 
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);

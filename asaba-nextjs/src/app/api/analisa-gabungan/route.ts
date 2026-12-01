@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cariAcuanR0 } from "@/lib/log-kontrol";
 import { nfloat, rotateEN } from "@/lib/coordinates";
+import { statusResmiPada } from "@/lib/status-resmi";
 import { getSite } from "@/lib/sites";
 import { toleransiMm } from "@/lib/akurasi-rts";
 import { bacaAcuanSite } from "@/lib/acuan-prisma";
@@ -298,6 +299,9 @@ export async function GET(request: NextRequest) {
 
     const tanpaAcuan: string[] = [];
     const tanpaBacaan: string[] = [];
+    // Tingkat alarm resmi tiap prisma di akhir rentang (konfirmasi N running) —
+    // warna titik prisma di halaman, lihat @/lib/status-resmi.
+    const resmi = await statusResmiPada(site, sampai);
     const hasil = dipilih.map((p) => {
       const baruPrisma = acuanBaru
         .filter((a) => a.idPrisma === p.id_prisma && acuanBaruRef.has(a.id))
@@ -324,6 +328,7 @@ export async function GET(request: NextRequest) {
         // (evaluasi-siklus.ts) — supaya status dan garis ambang di halaman ini
         // tidak berbeda dari peringatan yang sebenarnya.
         toleransi_mm: acuanAkhir ? toleransiMm(acuanAkhir.jarakM, siteConfig.akurasiRts) : null,
+        status_resmi: resmi.get(p.id_prisma) ?? "Normal",
         // Acuan baru prisma ini (urut lama ke baru) — halaman memakainya
         // untuk penanda di grafik dan titik nol basis "selama".
         acuan_baru: baruPrisma.map((a) => ({

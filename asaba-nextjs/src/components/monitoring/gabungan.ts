@@ -22,6 +22,7 @@ import { bearingDari, parseNum } from "./format";
 import { keMs } from "./prism-history";
 import type { PrismaRingkas } from "./derive";
 import {
+  asStatusLabel,
   statusKecepatan,
   statusPergeseran,
   statusTerburuk,
@@ -504,6 +505,11 @@ export interface PrismaRentang {
   acuan_sah?: boolean;
   /** Toleransi alat prisma ini, mm — dari jarak miring acuan yang berlaku (lihat @/lib/akurasi-rts). */
   toleransi_mm?: number | null;
+  /**
+   * Tingkat alarm resmi prisma ini di akhir rentang (konfirmasi N running,
+   * lihat @/lib/status-resmi). Dipakai sebagai status basis "akhir".
+   */
+  status_resmi?: string | null;
   /** Acuan baru prisma ini dari Perbarui arah bidik, urut lama ke baru. */
   acuan_baru?: Array<{
     id: unknown;
@@ -686,8 +692,13 @@ export function olahRentang(
       bearing: geserMm > 0 ? bearingDari(dxMm, dyMm) : null,
       arahTeks: null,
       lajuMmd,
-      // Hanya basis "akhir" yang sebanding dengan ambang pergeseran.
-      status: basis === "akhir" && ambangPrisma ? statusPergeseran(geserMm, ambangPrisma) : null,
+      // Hanya basis "akhir" yang sebanding dengan ambang pergeseran. Statusnya
+      // tingkat alarm resmi (pulih baru hijau, diminta 1 Des 2026); bacaan
+      // terakhir dibandingkan ambang hanya bila server tidak mengirimnya.
+      status:
+        basis === "akhir" && ambangPrisma
+          ? asStatusLabel(p.status_resmi) ?? statusPergeseran(geserMm, ambangPrisma)
+          : null,
       statusLaju: ambang && lajuMmd !== null ? statusKecepatan(lajuMmd, ambang) : null,
       toleransiMm,
       e: null,

@@ -15,6 +15,7 @@ import { bacaSudut, sudutKosong } from "@/lib/koreksi-azimut";
 import { cekOrientasiBs, pesanCekBs } from "@/lib/orientasi-bs";
 import { toleransiMm } from "@/lib/akurasi-rts";
 import { nonaktifPadaSite } from "@/lib/prisma-nonaktif";
+import { statusResmiPada } from "@/lib/status-resmi";
 import { akhirNonaktif, teksSingkatNonaktif } from "@/lib/aturan-prisma-nonaktif";
 
 /** Tembakan dengan sudut dan jarak sah — syarat dipakai cek orientasi BS. */
@@ -101,6 +102,9 @@ export async function GET(request: NextRequest) {
     `;
     // Prisma yang dinonaktifkan sementara pada waktu sesi ini: tidak dinilai.
     const nonaktif = await nonaktifPadaSite(site, datetime.slice(0, 19).replace("T", " "));
+    // Tingkat alarm resmi tiap prisma sesudah sesi ini dinilai (konfirmasi N
+    // running) — yang ditampilkan Dashboard, lihat @/lib/status-resmi.
+    const resmi = await statusResmiPada(site, datetime.slice(0, 19).replace("T", " "));
 
     // Get daily logs
     const dt = log.datetime;
@@ -265,6 +269,8 @@ export async function GET(request: NextRequest) {
           // Toleransi alat (mm) — klien menambahkannya ke ambang pergeseran
           // site saat menilai status prisma ini (components/monitoring/derive.ts).
           toleransi_mm: toleransi,
+          // Tingkat alarm resmi sesudah sesi ini (bukan bacaan sesi ini saja).
+          status_resmi: resmi.get(idPrisma) ?? "Normal",
           // Dinonaktifkan sementara pada waktu sesi ini: angkanya tetap, statusnya tidak dinilai.
           nonaktif: (() => {
             const n = nonaktif.get(idPrisma);

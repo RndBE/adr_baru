@@ -164,7 +164,10 @@ function RtsDashboard({
     () => (deformasi?.data_pengukuran ?? []) as PengukuranRow[],
     [deformasi]
   );
-  const prisma = useMemo(() => ringkasPrisma(pengukuran, ambang), [pengukuran, ambang]);
+  // Status = tingkat alarm resmi (konfirmasi N running, pulih baru hijau), bukan
+  // bacaan running ini saja — diminta 1 Des 2026. Bacaan per running ada di
+  // Hasil Pengukuran.
+  const prisma = useMemo(() => ringkasPrisma(pengukuran, ambang, { statusResmi: true }), [pengukuran, ambang]);
 
   // keepPreviousData: saat sesi berganti, `deformasi` masih berisi sesi
   // sebelumnya sementara isLoading true — tampilan lama ditahan & diredupkan,
@@ -185,14 +188,6 @@ function RtsDashboard({
       ambangBerikut: ambangBerikutPrisma(prisma, ambang),
     };
   }, [prisma, ambang]);
-
-  const lajuPuncak = useMemo(() => {
-    let m: PrismaRingkas | null = null;
-    for (const p of prisma) {
-      if (p.lajuMmd !== null && (m === null || p.lajuMmd > (m.lajuMmd ?? -1))) m = p;
-    }
-    return m;
-  }, [prisma]);
 
   // Langsung dari server: daftar 30 sesi di atas hanya mencakup ±5 jam, dan R0
   // biasanya jauh lebih tua dari itu.
@@ -368,19 +363,23 @@ function RtsDashboard({
               value={typedLogs[0] ? fmtTanggal(typedLogs[0].datetime) : "—"}
               sub={typedLogs[0] ? `pukul ${fmtJam(typedLogs[0].datetime)}` : "belum ada running"}
             />
+            {/* Prisma dengan pergeseran resultan (horizontal) terbesar dari
+                acuannya di running terpilih — menggantikan kecepatan maks.
+                harian, diminta 1 Des 2026. Statusnya tingkat alarm resmi. */}
             <StatBaris
-              label="Kecepatan maks. harian (mm/hari)"
-              value={fmt(lajuPuncak?.lajuMmd ?? null)}
+              label="Pergeseran terbesar dari R0 (mm)"
+              value={fmt(puncak.maks?.geserMm ?? null)}
               sub={
-                lajuPuncak ? (
+                puncak.maks ? (
                   <>
-                    <StatusDot status={lajuPuncak.statusLaju} />
+                    <StatusDot status={puncak.maks.status} />
                     <span className="truncate">
-                      {lajuPuncak.statusLaju ?? "—"} · {lajuPuncak.nama.replace(/_/g, " ")}
+                      {puncak.maks.status ?? "—"} · {puncak.maks.nama.replace(/_/g, " ")}
+                      {puncak.maks.bearing !== null && ` · arah ${puncak.maks.bearing.toFixed(1)}°`}
                     </span>
                   </>
                 ) : (
-                  "belum ada data harian"
+                  "belum ada prisma terukur"
                 )
               }
             />

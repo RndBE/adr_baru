@@ -388,5 +388,12 @@ const RENTANG = [
   cek("rata-rata putus-putus saat acuan DF5 berganti", ambil(kR.putus).slice(5), [g[5].rata, g[6].rata]);
 }
 
+{
+  // Status resmi dari server (1 Des 2026): titik prisma mengikuti tingkat alarm.
+  const resmi = [{ ...RENTANG[0], status_resmi: "Waspada" }];
+  cek("status resmi: basis akhir memakai tingkat alarm", olahRentang(resmi, "akhir", AMBANG_R).ringkas[0].status, "Waspada");
+  cek("status resmi: basis selama tetap tanpa status", olahRentang(resmi, "selama", AMBANG_R).ringkas[0].status, null);
+}
+
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

@@ -6,7 +6,7 @@ import {
   type AmbangSite,
   type StatusLabel,
 } from "./status";
-import { indeksStatus } from "@/lib/ambang";
+import { asStatusLabel, indeksStatus } from "@/lib/ambang";
 import { ambangDenganToleransi } from "@/lib/akurasi-rts";
 
 /** Baris log_kontrol dari /api/log-kontrol. */
@@ -42,6 +42,11 @@ export interface PengukuranRow {
   toleransi_mm?: number | null;
   /** Prisma dinonaktifkan sementara pada waktu sesi ini — tidak dinilai. */
   nonaktif?: { teks: string; sampai: string; alasan: string; oleh: string | null; id: number } | null;
+  /**
+   * Tingkat alarm resmi prisma ini sesudah sesi ini dinilai (konfirmasi N
+   * running, lihat @/lib/status-resmi) — bukan bacaan sesi ini saja.
+   */
+  status_resmi?: string | null;
   /**
    * Titik nol seluruh riwayat prisma ini: R0 sendiri (`sendiri`, lihat
    * aturan-r0-prisma.ts) atau R0 site. Kosong pada respons lama.
@@ -164,7 +169,13 @@ const bacaanSah = (...sumbu: Array<unknown>): boolean =>
 
 export function ringkasPrisma(
   rows: PengukuranRow[],
-  ambang: AmbangSite | null
+  ambang: AmbangSite | null,
+  /**
+   * true = `status` adalah tingkat alarm resmi (status_resmi dari server),
+   * bukan bacaan sesi ini dibandingkan ambang. Dipakai Dashboard (diminta
+   * 1 Des 2026); Hasil Pengukuran tetap menilai tiap running.
+   */
+  opsi: { statusResmi?: boolean } = {}
 ): PrismaRingkas[] {
   return rows.map((row) => {
     const t = row.temp_tembak ?? {};
@@ -215,7 +226,10 @@ export function ringkasPrisma(
       bearing,
       arahTeks: arah?.teks || null,
       lajuMmd,
-      status: ambangPrisma && geserMm !== null && !row.nonaktif ? statusPergeseran(geserMm, ambangPrisma) : null,
+      status:
+        !ambangPrisma || geserMm === null || row.nonaktif
+          ? null
+          : (opsi.statusResmi ? asStatusLabel(row.status_resmi) : null) ?? statusPergeseran(geserMm, ambangPrisma),
       nonaktif: row.nonaktif?.teks,
       statusLaju: ambang && lajuMmd !== null ? statusKecepatan(lajuMmd, ambang) : null,
       toleransiMm,
