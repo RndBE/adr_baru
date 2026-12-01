@@ -24,6 +24,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useZoomGrafik } from "@/components/monitoring/zoom-grafik";
+import { KetZoom, PROPS_BATANG_ZOOM } from "@/components/monitoring/zoom-grafik-ui";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
 import { useAcuanR0, useDeformasi, useRtsConnectionStatus } from "@/hooks/use-api";
@@ -975,11 +976,6 @@ function DetailPrismaContent() {
                       Reset zoom
                     </button>
                   )}
-                  {zoom.bisa && !zoom.aktif && seri.length > 0 && (
-                    <span className="text-[11.5px] text-(--ink-3)">
-                      Tarik ujung penggeser di bawah grafik untuk memperbesar.
-                    </span>
-                  )}
                 </div>
 
                 {galat && (
@@ -1067,18 +1063,38 @@ function DetailPrismaContent() {
                           {zoom.bisa && (
                             <Brush
                               dataKey="ts"
-                              height={28}
-                              travellerWidth={12}
-                              stroke="var(--navy)"
-                              fill="var(--paper)"
+                              {...PROPS_BATANG_ZOOM}
                               startIndex={zoom.awal}
                               endIndex={zoom.akhir}
                               onChange={zoom.onChange}
-                              tickFormatter={(v: number) => fmtTick(v, { tanggal: true })}
-                            />
+                            >
+                              {/* Gambaran seluruh rentang di dalam batang. */}
+                              <LineChart data={seri}>
+                                <Line
+                                  type="monotone"
+                                  dataKey="nilai"
+                                  stroke="var(--navy)"
+                                  strokeOpacity={0.45}
+                                  strokeWidth={1}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls={false}
+                                />
+                              </LineChart>
+                            </Brush>
                           )}
                         </LineChart>
                       </ResponsiveContainer>
+                      {zoom.bisa && (
+                        <KetZoom
+                          awal={(seri[zoom.awal]?.ts as number | undefined) ?? null}
+                          akhir={(seri[zoom.akhir]?.ts as number | undefined) ?? null}
+                          aktif={zoom.aktif}
+                          format={(v) => fmtTick(v, { tanggal: true })}
+                          kiri={tampilan === "geser" ? 56 : 92}
+                          kanan={40}
+                        />
+                      )}
                     </div>
                   )}
                 </div>

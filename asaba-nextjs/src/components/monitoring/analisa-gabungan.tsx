@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { Download, Loader2, ZoomOut } from "lucide-react";
 import { useZoomGrafik } from "./zoom-grafik";
+import { KetZoom, PROPS_BATANG_ZOOM } from "./zoom-grafik-ui";
 import { cn } from "@/lib/utils";
 import { fmt, fmtSelisih } from "./format";
 import { fmtTick, fmtWaktuPenuh, keMs } from "./prism-history";
@@ -895,19 +896,45 @@ export function AnalisaGabungan({
                       {zoom.bisa && (
                         <Brush
                           dataKey="ts"
-                          height={28}
-                          travellerWidth={12}
-                          stroke="var(--navy)"
-                          fill="var(--paper)"
+                          {...PROPS_BATANG_ZOOM}
                           startIndex={zoom.awal}
                           endIndex={zoom.akhir}
                           onChange={zoom.onChange}
-                          tickFormatter={(v: number) => fmtTick(v, { tanggal: true })}
-                        />
+                        >
+                          {/* Gambaran seluruh rentang (rata-rata) di dalam batang. */}
+                          <LineChart data={barisGrafik}>
+                            {(() => {
+                              const k = kunciGaris("rata");
+                              return [k.utuhA, k.utuhB].map((kunci) => (
+                                <Line
+                                  key={kunci}
+                                  type="monotone"
+                                  dataKey={kunci}
+                                  stroke="var(--navy)"
+                                  strokeOpacity={0.45}
+                                  strokeWidth={1}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls={false}
+                                />
+                              ));
+                            })()}
+                          </LineChart>
+                        </Brush>
                       )}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
+                {zoom.bisa && (
+                  <KetZoom
+                    awal={(barisGrafik[zoom.awal]?.ts as number | undefined) ?? null}
+                    akhir={(barisGrafik[zoom.akhir]?.ts as number | undefined) ?? null}
+                    aktif={zoom.aktif}
+                    format={(v) => fmtTick(v, { tanggal: true })}
+                    kiri={56}
+                    kanan={16}
+                  />
+                )}
                 {acuanTerpilih.length > 0 && (
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
                     Acuan baru (arah bidik diperbarui):{" "}
