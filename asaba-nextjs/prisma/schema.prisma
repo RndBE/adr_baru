@@ -665,6 +665,9 @@ model Site {
   /// mencapainya (1 = tiap sesi langsung menentukan). Lihat migrasi 028 dan
   /// src/lib/aturan-konfirmasi-sesi.ts.
   konfirmasi_sesi Int @default(2)
+  /// Sama untuk TURUN dan PULIH: tingkat turun hanya bila sekian sesi
+  /// berturut-turut semuanya di bawah ambangnya. Migrasi 036.
+  konfirmasi_pulih_sesi Int @default(2)
 
   /// Bunyi alarm (sirene + lampu EWS + peramban) dimatikan otomatis bila
   /// berbunyi pada jam malam tanpa konfirmasi selama senyap_malam_menit.

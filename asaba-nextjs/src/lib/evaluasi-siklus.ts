@@ -262,7 +262,13 @@ export async function evaluasiSiklus(opsi: {
       acuanBerlaku(site, idLog),
       barisSesi(idLog, true),
       // Konfirmasi N sesi: tembakan sesi-sesi sebelumnya ikut menentukan (aturan-konfirmasi-sesi.ts).
-      sesiSebelumnya(site, idLog, r0.id_log, sesiSebelumnyaPerlu(cfg.konfirmasiSesi)),
+      // Naik dan pulih punya N sendiri (migrasi 036): ambil yang terbanyak.
+      sesiSebelumnya(
+        site,
+        idLog,
+        r0.id_log,
+        Math.max(sesiSebelumnyaPerlu(cfg.konfirmasiSesi), sesiSebelumnyaPerlu(cfg.konfirmasiPulihSesi))
+      ),
       prisma.$queryRaw<Array<{ id_prisma: string; nama_prisma: string | null }>>`
         SELECT id_prisma, nama_prisma FROM t_prisma WHERE site = ${site} ORDER BY id_prisma
       `,
@@ -284,7 +290,10 @@ export async function evaluasiSiklus(opsi: {
       return;
     }
 
-    const perluLalu = sesiSebelumnyaPerlu(cfg.konfirmasiSesi);
+    // N−1 untuk naik dan untuk turun/pulih; tembakan lalu diambil sebanyak yang
+    // terbesar, tiap aturan memakai bagian depannya sendiri.
+    const perluNaik = sesiSebelumnyaPerlu(cfg.konfirmasiSesi);
+    const perluLalu = Math.max(perluNaik, sesiSebelumnyaPerlu(cfg.konfirmasiPulihSesi));
     /**
      * N−1 tembakan SAH terakhir prisma ini sebelum sesi ini, terbaru dulu.
      * Sesi yang tidak menembak prisma ini (atau tembakannya gagal/tak wajar)
@@ -451,12 +460,13 @@ export async function evaluasiSiklus(opsi: {
         cfg.siagaAwasLangsung && naikLangsung(statusPergeseran(mmSekarang, ambangPrisma))
       );
       // Turun dan pulih: terbesar dari N tembakan, jadi N tembakan beruntun
-      // harus semuanya di bawah ambang (diminta 1 Des 2026). Lihat
-      // pilihPenilaian() di aturan-konfirmasi-sesi.ts.
+      // harus semuanya di bawah ambang (diminta 1 Des 2026). N-nya sendiri:
+      // konfirmasi_pulih_sesi (migrasi 036). Lihat pilihPenilaian() di
+      // aturan-konfirmasi-sesi.ts.
       const penilaian = pilihPenilaian({
         tingkat: lama.tingkat,
         naik: pemicu.nilaiMm,
-        turun: nilaiTurun(mmSekarang, sebelumnya, cfg.konfirmasiSesi),
+        turun: nilaiTurun(mmSekarang, sebelumnya, cfg.konfirmasiPulihSesi),
         sekarang: mmSekarang,
         ambang: ambangPrisma,
       });
@@ -571,7 +581,8 @@ export async function evaluasiSiklus(opsi: {
         // supaya "bergeser lagi" juga harus terlihat di N tembakan.
         bacaanLalu: (() => {
           const lalu = tembakanLalu(p.idPrisma);
-          return Array.from({ length: perluLalu }, (_, i) => lalu[i]?.baris);
+          // "Bergeser lagi" = naik: N-nya konfirmasi naik.
+          return Array.from({ length: perluNaik }, (_, i) => lalu[i]?.baris);
         })(),
         batasMm: batasGeser.get(p.idPrisma),
       })),

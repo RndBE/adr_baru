@@ -247,6 +247,7 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
     jumlahRunning: running.length,
     rekap,
     konfirmasiSesi: cfg.konfirmasiSesi,
+    konfirmasiPulihSesi: cfg.konfirmasiPulihSesi,
     label: (id) => labelPrisma(id, nama.get(id)),
   });
   if (!teks) return { site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: running.length, jumlahPrisma };

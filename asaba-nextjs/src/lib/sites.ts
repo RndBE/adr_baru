@@ -136,6 +136,8 @@ export interface SiteConfig {
   senyapMalam: SenyapMalam;
   /** Banyak sesi beruntun untuk mengakui tingkat baru — lihat @/lib/aturan-konfirmasi-sesi. */
   konfirmasiSesi: number;
+  /** Banyak sesi beruntun di bawah ambang untuk mengakui turun/pulih. */
+  konfirmasiPulihSesi: number;
   /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit (0 = mati). Lihat @/lib/aturan-masa-tenang. */
   masaTenangMenit: number;
   /** Siaga/Awas diakui langsung dari satu tembakan — lihat @/lib/aturan-konfirmasi-sesi. */
@@ -191,6 +193,7 @@ export function fallbackSite(slug: string): SiteConfig {
     idLoggerEws: null,
     senyapMalam: SENYAP_MALAM_BAWAAN,
     konfirmasiSesi: KONFIRMASI_SESI_BAWAAN,
+    konfirmasiPulihSesi: KONFIRMASI_SESI_BAWAAN,
     masaTenangMenit: MASA_TENANG_BAWAAN,
     siagaAwasLangsung: SIAGA_AWAS_LANGSUNG_BAWAAN,
     pengingat: { awasMenit: PENGINGAT_AWAS_BAWAAN, siagaMenit: PENGINGAT_SIAGA_BAWAAN },
@@ -258,6 +261,7 @@ type SiteRow = {
   id_logger: string | null;
   id_logger_ews: string | null;
   konfirmasi_sesi?: number;
+  konfirmasi_pulih_sesi?: number;
   senyap_malam?: boolean;
   senyap_malam_mulai?: string;
   senyap_malam_selesai?: string;
@@ -387,6 +391,7 @@ export function toSiteConfig(row: SiteRow): SiteConfig {
       menit: row.senyap_malam_menit ?? SENYAP_MALAM_BAWAAN.menit,
     },
     konfirmasiSesi: row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN,
+    konfirmasiPulihSesi: row.konfirmasi_pulih_sesi ?? row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN,
     masaTenangMenit: row.masa_tenang_menit ?? MASA_TENANG_BAWAAN,
     siagaAwasLangsung: row.siaga_awas_langsung ?? SIAGA_AWAS_LANGSUNG_BAWAAN,
     pengingat: {

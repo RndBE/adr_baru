@@ -57,7 +57,7 @@ cek("DF2: pulih 17.51", [rekap[1].pulih, rekap[1].akhir], [["17.51"], "Normal"])
 cek("DF5: Waspada 2 running, masih Waspada", [rekap[2].perTingkat, rekap[2].akhir], [{ Waspada: 2 }, "Waspada"]);
 
 const teks = susunRingkasanAlarmJam({
-  namaSite: "Kolam BPP 1-4", jamMulai: "2026-12-01 17:00:00", jumlahRunning: 6, rekap, konfirmasiSesi: 3, label,
+  namaSite: "Kolam BPP 1-4", jamMulai: "2026-12-01 17:00:00", jumlahRunning: 6, rekap, konfirmasiSesi: 3, konfirmasiPulihSesi: 2, label,
 }) ?? "";
 const baris = teks.split("\n");
 cek("judul", baris[0], "*Ringkasan 17.00–18.00 · Kolam BPP 1-4*");
@@ -67,6 +67,7 @@ cek("DF2 waspada lalu pulih", baris[4], "DF2 (P2)  3 waspada dari 6 running · m
 cek("DF5 masih waspada", baris[5], "DF5 (P4)  2 waspada dari 6 running · maks 31 mm di jam 17.41–17.51 (waspada)");
 cek("DF8 tidak terbaca", baris[6], "DF8 (P8)  tidak terbaca di 6 running (aman)");
 cek("kaki menyebut konfirmasi", baris[baris.length - 1].startsWith("Waspada/siaga/awas = alarm resmi (3 running beruntun"), true);
+cek("kaki menyebut pulih", baris[baris.length - 1].includes("Pulih = 2 running beruntun di bawah ambang."), true);
 
 // Alarm dari jam sebelumnya lalu pulih di running pertama: hanya baris pulih.
 {

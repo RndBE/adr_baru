@@ -45,6 +45,9 @@
  * dengan naik, dan satu tembakan rendah ikut terhitung di sesi berikutnya:
  * dengan N = 2, Waspada 28, 29 lalu 20, 30 sudah pulih di tembakan 30 padahal
  * bacaannya naik lagi. Lihat nilaiTurun() dan pilihPenilaian().
+ *
+ * N untuk turun/pulih disetel terpisah (t_site.konfirmasi_pulih_sesi, migrasi
+ * 036), diminta 1 Des 2026: Kolam BPP naik 3 running, pulih 2 running.
  */
 import { type AmbangSite, indeksStatus, statusPergeseran, type StatusLabel } from "@/lib/ambang";
 
@@ -53,9 +56,9 @@ export const KONFIRMASI_SESI_MIN = 1;
 export const KONFIRMASI_SESI_MAKS = 5;
 
 /** Galat pengaturan, atau null bila sah. */
-export function validasiKonfirmasiSesi(n: number): string | null {
+export function validasiKonfirmasiSesi(n: number, nama = "Konfirmasi sesi"): string | null {
   if (!Number.isInteger(n) || n < KONFIRMASI_SESI_MIN || n > KONFIRMASI_SESI_MAKS) {
-    return `Konfirmasi sesi harus bilangan bulat ${KONFIRMASI_SESI_MIN}–${KONFIRMASI_SESI_MAKS}`;
+    return `${nama} harus bilangan bulat ${KONFIRMASI_SESI_MIN}–${KONFIRMASI_SESI_MAKS}`;
   }
   return null;
 }

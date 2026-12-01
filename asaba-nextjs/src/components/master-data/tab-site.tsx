@@ -45,6 +45,7 @@ const KOSONG: FormState = {
   rts_akurasi_jarak_mm: String(AKURASI_BAWAAN.jarakMm),
   rts_akurasi_jarak_ppm: String(AKURASI_BAWAAN.jarakPpm),
   konfirmasi_sesi: String(KONFIRMASI_SESI_BAWAAN),
+  konfirmasi_pulih_sesi: String(KONFIRMASI_SESI_BAWAAN),
   senyap_malam: false,
   senyap_malam_mulai: SENYAP_MALAM_BAWAAN.mulai,
   senyap_malam_selesai: SENYAP_MALAM_BAWAAN.selesai,
@@ -82,6 +83,7 @@ function toForm(row: SiteRow): FormState {
     rts_akurasi_jarak_mm: s(row.rts_akurasi_jarak_mm),
     rts_akurasi_jarak_ppm: s(row.rts_akurasi_jarak_ppm),
     konfirmasi_sesi: String(row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN),
+    konfirmasi_pulih_sesi: String(row.konfirmasi_pulih_sesi ?? row.konfirmasi_sesi ?? KONFIRMASI_SESI_BAWAAN),
     senyap_malam: row.senyap_malam === true,
     senyap_malam_mulai: row.senyap_malam_mulai ?? SENYAP_MALAM_BAWAAN.mulai,
     senyap_malam_selesai: row.senyap_malam_selesai ?? SENYAP_MALAM_BAWAAN.selesai,
@@ -426,7 +428,7 @@ export function TabSite() {
 
             <Seksi
               judul="Ambang Pergeseran (mm)"
-              hint="Pergeseran dari acuan R0 tempat tiap tingkat dimulai — harus menaik. Ini yang memicu WhatsApp dan alarm. Tingkat baru naik bila sekian sesi beruntun semuanya melewati ambang."
+              hint="Pergeseran dari acuan R0 tempat tiap tingkat dimulai — harus menaik. Ini yang memicu WhatsApp dan alarm. Tingkat baru naik bila sekian sesi beruntun semuanya melewati ambang, dan pulih bila sekian sesi beruntun semuanya di bawah ambang."
             >
               <div className="grid grid-cols-3 gap-3">
                 <F label="Waspada mulai"><Input type="number" value={form.geser_normal_max as string} onChange={(e) => set("geser_normal_max", e.target.value)} /></F>
@@ -434,8 +436,11 @@ export function TabSite() {
                 <F label="Awas mulai"><Input type="number" value={form.geser_siaga_max as string} onChange={(e) => set("geser_siaga_max", e.target.value)} /></F>
               </div>
               <div className="grid grid-cols-3 gap-3">
-                <F label="Konfirmasi (sesi beruntun)" hint="1–5; 1 = langsung dari satu sesi">
+                <F label="Konfirmasi naik (sesi beruntun)" hint="1–5; 1 = langsung dari satu sesi">
                   <Input type="number" min={1} max={5} value={form.konfirmasi_sesi as string} onChange={(e) => set("konfirmasi_sesi", e.target.value)} />
+                </F>
+                <F label="Konfirmasi pulih (sesi beruntun)" hint="1–5; sesi di bawah ambang sebelum turun/pulih">
+                  <Input type="number" min={1} max={5} value={form.konfirmasi_pulih_sesi as string} onChange={(e) => set("konfirmasi_pulih_sesi", e.target.value)} />
                 </F>
               </div>
               <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px]">

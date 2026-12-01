@@ -105,6 +105,8 @@ export function normalizeBody(body: Record<string, unknown>) {
 
     // Sesi beruntun untuk mengakui tingkat baru — lihat @/lib/aturan-konfirmasi-sesi.
     konfirmasi_sesi: reqNum(body.konfirmasi_sesi, KONFIRMASI_SESI_BAWAAN),
+    // Turun/pulih; tidak dikirim = sama dengan naik.
+    konfirmasi_pulih_sesi: reqNum(body.konfirmasi_pulih_sesi, reqNum(body.konfirmasi_sesi, KONFIRMASI_SESI_BAWAAN)),
 
     // Bunyi alarm dimatikan otomatis jam malam — lihat @/lib/aturan-senyap-malam.
     senyap_malam: Boolean(body.senyap_malam),
@@ -169,7 +171,9 @@ export function validate(d: SitePayload): string | null {
     menit: d.senyap_malam_menit,
   });
   if (errSenyap) return errSenyap;
-  const errKonfirmasi = validasiKonfirmasiSesi(d.konfirmasi_sesi);
+  const errKonfirmasi =
+    validasiKonfirmasiSesi(d.konfirmasi_sesi, "Konfirmasi naik") ??
+    validasiKonfirmasiSesi(d.konfirmasi_pulih_sesi, "Konfirmasi pulih");
   if (errKonfirmasi) return errKonfirmasi;
   const errTenang = validasiMasaTenang(d.masa_tenang_menit);
   if (errTenang) return errTenang;

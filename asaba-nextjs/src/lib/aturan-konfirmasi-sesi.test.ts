@@ -124,13 +124,13 @@ assert.equal(nilaiTurun(20, [], 1), 20, "N = 1: tembakan ini saja");
 {
   const AMBANG: AmbangSite = { geser: { normalMax: 25, waspadaMax: 60, siagaMax: 150 }, laju: KOLAM.laju };
   /** Tingkat sesudah tiap tembakan, dengan aturan yang sama dengan evaluasi-siklus.ts. */
-  const jalankan = (bacaan: number[], n: number): StatusLabel[] => {
+  const jalankan = (bacaan: number[], n: number, nPulih = n): StatusLabel[] => {
     let keadaan = keadaanAwal();
     const hasil: StatusLabel[] = [];
     bacaan.forEach((mm, i) => {
-      const sebelumnya = Array.from({ length: n - 1 }, (_, j) => bacaan[i - 1 - j] ?? null);
+      const sebelumnya = Array.from({ length: Math.max(n, nPulih) - 1 }, (_, j) => bacaan[i - 1 - j] ?? null);
       const pemicu = pemicuKonfirmasi(mm, sebelumnya, n);
-      const p = pilihPenilaian({ tingkat: keadaan.tingkat, naik: pemicu.nilaiMm, turun: nilaiTurun(mm, sebelumnya, n), sekarang: mm, ambang: AMBANG });
+      const p = pilihPenilaian({ tingkat: keadaan.tingkat, naik: pemicu.nilaiMm, turun: nilaiTurun(mm, sebelumnya, nPulih), sekarang: mm, ambang: AMBANG });
       keadaan =
         p.arah === "tahan"
           ? { ...keadaan, tingkatCalon: null, hitungCalon: 0 }
@@ -151,6 +151,16 @@ assert.equal(nilaiTurun(20, [], 1), 20, "N = 1: tembakan ini saja");
   assert.deepEqual(jalankan([28, 29, 30, 20, 19, 18], 3), ["Normal", "Normal", "Waspada", "Waspada", "Waspada", "Normal"]);
   // Siaga turun ke Waspada juga butuh N beruntun di bawah ambang Siaga.
   assert.deepEqual(jalankan([70, 70, 40, 70, 40, 40], 2), ["Normal", "Siaga", "Siaga", "Siaga", "Siaga", "Waspada"]);
+
+  // Naik 3, pulih 2 (migrasi 036, Kolam BPP 1 Des 2026).
+  // Dua tembakan di atas ambang belum alarm; yang ketiga baru Waspada.
+  assert.deepEqual(jalankan([28, 29, 20, 28, 29, 30], 3, 2), ["Normal", "Normal", "Normal", "Normal", "Normal", "Waspada"]);
+  // Sesudah Waspada, dua tembakan di bawah ambang sudah pulih.
+  assert.deepEqual(jalankan([28, 29, 30, 20, 19], 3, 2), ["Normal", "Normal", "Waspada", "Waspada", "Normal"]);
+  // Satu tembakan di bawah lalu naik lagi: tetap Waspada.
+  assert.deepEqual(jalankan([28, 29, 30, 20, 30, 31], 3, 2), ["Normal", "Normal", "Waspada", "Waspada", "Waspada", "Waspada"]);
+  // Sesudah pulih, alarm lagi butuh tiga tembakan baru di atas ambang.
+  assert.deepEqual(jalankan([28, 29, 30, 20, 19, 28, 29, 30], 3, 2), ["Normal", "Normal", "Waspada", "Waspada", "Normal", "Normal", "Normal", "Waspada"]);
 }
 
 console.log("aturan-konfirmasi-sesi.test.ts: semua lolos");

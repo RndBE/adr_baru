@@ -45,6 +45,7 @@ export async function PUT(
     for (const k of [
       ...KOLOM_AMBANG,
       ...KOLOM_AKURASI,
+      "konfirmasi_pulih_sesi",
       "masa_tenang_menit",
       "siaga_awas_langsung",
       "pengingat_awas_menit",

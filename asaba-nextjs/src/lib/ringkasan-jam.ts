@@ -159,6 +159,8 @@ export function susunRingkasanAlarmJam(o: {
   rekap: readonly RekapAlarm[];
   /** Konfirmasi N running beruntun yang berlaku di site ini. */
   konfirmasiSesi: number;
+  /** Running beruntun di bawah ambang untuk pulih; tidak diisi = sama dengan konfirmasiSesi. */
+  konfirmasiPulihSesi?: number;
   /** Label tampilan prisma, mis. "DF5 (P4)". */
   label: (idPrisma: string) => string;
 }): string | null {
@@ -203,7 +205,9 @@ export function susunRingkasanAlarmJam(o: {
   }
   baris.push("");
   baris.push(
-    `Waspada/siaga/awas = alarm resmi (${o.konfirmasiSesi} running beruntun; siaga/awas bisa langsung). Bacaan sesaat di atas ambang dihitung aman.`
+    `Waspada/siaga/awas = alarm resmi (${o.konfirmasiSesi} running beruntun; siaga/awas bisa langsung). ` +
+      `Pulih = ${o.konfirmasiPulihSesi ?? o.konfirmasiSesi} running beruntun di bawah ambang. ` +
+      `Bacaan sesaat di atas ambang dihitung aman.`
   );
   return baris.join("\n");
 }

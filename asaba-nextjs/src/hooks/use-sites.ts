@@ -49,6 +49,8 @@ export interface SiteRow {
   id_logger_ews?: string | null;
   /** Sesi beruntun untuk mengakui tingkat baru — lihat @/lib/aturan-konfirmasi-sesi. */
   konfirmasi_sesi?: number;
+  /** Sesi beruntun di bawah ambang untuk mengakui turun/pulih. */
+  konfirmasi_pulih_sesi?: number;
   /** Masa tenang sirene sesudah kejadian dikonfirmasi, menit — lihat @/lib/aturan-masa-tenang. */
   masa_tenang_menit?: number;
   /** Pemberitahuan WhatsApp tahap 2 — lihat @/lib/aturan-pemberitahuan. */
