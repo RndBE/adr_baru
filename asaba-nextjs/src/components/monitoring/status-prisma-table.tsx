@@ -43,7 +43,7 @@ export function StatusPrismaTable({
               className={TH}
               title="Pergeseran tembakan sah terakhir, lama ke baru. Berwarna bila tembakan itu sendiri di atas ambang."
             >
-              {n} tembakan terakhir <span className="font-normal normal-case tracking-normal">mm</span>
+              Pergeseran {n} tembakan terakhir <span className="font-normal normal-case tracking-normal">mm</span>
             </th>
             <th scope="col" className={cn(TH, "text-right")} title="Ambang Waspada prisma ini: ambang site + toleransi alat">
               Ambang <span className="font-normal normal-case tracking-normal">mm</span>
