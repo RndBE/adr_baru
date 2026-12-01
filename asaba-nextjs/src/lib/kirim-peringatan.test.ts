@@ -309,12 +309,35 @@ bersihkanEnv();
   const wa = susunTeksWa(naikBanyak);
   const baris = wa.split("\n");
   cek("baris pertama ditebalkan dan ditandai tingkat", baris[0], "*[Awas] Bendungan Uji — siklus 2026-09-15 08:30:00*");
-  // Isi di bawah baris pertama harus identik dengan kanal lain.
+  // Isi di bawah baris pertama identik dengan kanal lain, kecuali baris acuan.
   cek(
-    "sisanya sama persis dengan teks Telegram",
+    "sisanya sama dengan teks Telegram tanpa baris acuan",
     baris.slice(1).join("\n"),
-    susunTeks(naikBanyak).split("\n").slice(1).join("\n")
+    susunTeks({ ...naikBanyak, acuanR0: null, waktuAcuanR0: null, r0Prisma: [], acuanPrisma: [] })
+      .split("\n")
+      .slice(1)
+      .join("\n")
   );
+}
+
+{
+  // Diminta 1 Des 2026: baris acuan tidak ikut di WhatsApp, tetap di Telegram/email.
+  const r = ringkasan({
+    naik: [{ idPrisma: "P4", dari: "Normal", ke: "Waspada", nilaiMm: 28 }],
+    acuanR0: "165529",
+    waktuAcuanR0: "2026-11-28",
+    r0Prisma: [{ idPrisma: "P5", waktuSesi: "2026-11-30 08:01:12" }],
+    acuanPrisma: [{ idPrisma: "P4", waktuTembakan: "2026-11-29 16:42:00" }],
+    namaPrisma: { P4: "DF5", P5: "DF4" },
+  });
+  const wa = susunTeksWa(r);
+  cek("WA tanpa Acuan R0", wa.includes("Acuan R0"), false);
+  cek("WA tanpa R0 sendiri", wa.includes("R0 sendiri"), false);
+  cek("WA tanpa acuan baru", wa.includes("Acuan baru"), false);
+  cek("WA tidak diakhiri baris kosong", wa.endsWith("\n"), false);
+  cek("Telegram tetap menyebut Acuan R0", susunTeks(r).includes("Acuan R0: sesi 165529"), true);
+  cek("Telegram tetap menyebut acuan baru", susunTeks(r).includes("Acuan baru (arah bidik diperbarui): DF5 (P4)"), true);
+  cek("email tetap menyebut Acuan R0", susunHtml(r).includes("Acuan R0: sesi 165529"), true);
 }
 cek(
   "siklus pulih ditandai Pulih",

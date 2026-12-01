@@ -767,7 +767,10 @@ export function susunTeksWa(r: RingkasanSiklus): string {
         : (r.kembali?.length ?? 0) > 0
           ? "Prisma terbaca lagi"
           : null);
-  const isi = susunTeks(r);
+  // Baris acuan (Acuan R0, R0 sendiri, acuan baru arah bidik) tidak ikut di
+  // WhatsApp — diminta 1 Des 2026. Keterangan itu tetap di website, email, dan
+  // Telegram.
+  const isi = susunTeks({ ...r, acuanR0: null, waktuAcuanR0: null, r0Prisma: [], acuanPrisma: [] });
   const [pertama, ...sisa] = isi.split("\n");
   return [`*${tanda ? `[${tanda}] ` : ""}${pertama}*`, ...sisa].join("\n");
 }
