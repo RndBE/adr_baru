@@ -157,6 +157,12 @@ export interface PrismaArah {
   geserM: number | null;
   /** Ikut menaikkan tingkat selama kejadian ini. */
   memicu: boolean;
+  /**
+   * Diverifikasi BENAR untuk kejadian ini (verifikasi per prisma, migrasi 037;
+   * kejadian lama tanpa verifikasi per prisma: kejadiannya benar dan prisma
+   * ini memicu). Hanya prisma ini yang boleh diperbarui arah bidiknya.
+   */
+  benar: boolean;
 }
 
 export interface RencanaArah {

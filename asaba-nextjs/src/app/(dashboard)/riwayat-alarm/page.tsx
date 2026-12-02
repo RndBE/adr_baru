@@ -83,6 +83,85 @@ function CatatanPoin({ catatan }: { catatan: string | null }) {
   );
 }
 
+/**
+ * Catatan petugas dari verifikasi per prisma, satu poin per simpan (prisma
+ * yang disimpan bersamaan berbagi satu catatan), dalam bentuk baris riwayat
+ * "[2 Des 08:10] Nama: isi".
+ */
+function catatanVerifikasi(k: KejadianRingkas): string[] {
+  const sudah = new Set<string>();
+  const baris: Array<{ waktu: string; teks: string }> = [];
+  for (const p of k.prisma ?? []) {
+    const v = p.verifikasi;
+    if (!v?.catatan?.trim()) continue;
+    const kunci = `${v.waktu}\u0000${v.oleh ?? ""}\u0000${v.catatan}`;
+    if (sudah.has(kunci)) continue;
+    sudah.add(kunci);
+    baris.push({
+      waktu: v.waktu,
+      teks: `[${fmtWaktuPendek(v.waktu)}] ${v.oleh ?? "Petugas"}: ${v.catatan.replace(/\s*\n\s*/g, " ").trim()}`,
+    });
+  }
+  return baris.sort((a, b) => a.waktu.localeCompare(b.waktu)).map((b) => b.teks);
+}
+
+/**
+ * Kolom Verifikasi. Sejak verifikasi per prisma (2 Des 2026): hasil tiap
+ * prisma yang sudah dicek, lalu yang belum. Kejadian lama tanpa verifikasi
+ * per prisma: satu hasil seperti dulu.
+ */
+function SelVerifikasi({ k }: { k: KejadianRingkas }) {
+  const daftar = k.prisma ?? [];
+  const sudah = daftar.filter((p) => p.verifikasi);
+  if (sudah.length === 0) {
+    return k.hasil ? (
+      <>
+        <b className={k.hasil === "benar" ? "text-[#d03b3b]" : "text-[#0a7d0a]"}>
+          {k.hasil === "benar" ? "Benar" : "Palsu"}
+        </b>
+        {k.penyebab && <span className="block text-xs text-(--ink-2)">{k.penyebab}</span>}
+        <span className="block text-xs text-(--ink-3)">
+          {k.diverifikasiOleh} · {fmtWaktuPendek(k.diverifikasi)}
+        </span>
+      </>
+    ) : (
+      <span className="text-(--ink-3)">—</span>
+    );
+  }
+  const belum = daftar.filter((p) => !p.verifikasi);
+  // Dikelompokkan per hasil dan penyebab: tujuh prisma palsu karena derau
+  // cukup satu baris, bukan tujuh.
+  const kelompok = new Map<string, { hasil: "benar" | "palsu"; penyebab: string | null; prisma: typeof sudah }>();
+  for (const p of sudah) {
+    const v = p.verifikasi!;
+    const kunci = `${v.hasil}|${v.penyebab ?? ""}`;
+    const g = kelompok.get(kunci) ?? { hasil: v.hasil, penyebab: v.penyebab, prisma: [] };
+    g.prisma.push(p);
+    kelompok.set(kunci, g);
+  }
+  const urut = [...kelompok.values()].sort((a, b) => (a.hasil === b.hasil ? 0 : a.hasil === "benar" ? -1 : 1));
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {urut.map((g) => (
+        <li
+          key={`${g.hasil}|${g.penyebab ?? ""}`}
+          className="leading-snug"
+          title={g.prisma.map((p) => `${p.label}: ${p.verifikasi!.oleh ?? "Petugas"} · ${fmtWaktuPendek(p.verifikasi!.waktu)}`).join("\n")}
+        >
+          <b className={g.hasil === "benar" ? "text-[#d03b3b]" : "text-[#0a7d0a]"}>
+            {g.hasil === "benar" ? "Benar" : "Palsu"}
+          </b>
+          {g.penyebab && <span className="text-xs text-(--ink-2)"> · {g.penyebab}</span>}
+          <span className="block text-xs text-(--ink)">{g.prisma.map((p) => p.label).join(", ")}</span>
+        </li>
+      ))}
+      {belum.length > 0 && (
+        <li className="text-xs leading-snug text-[#c62828]">Belum: {belum.map((p) => p.label).join(", ")}</li>
+      )}
+    </ul>
+  );
+}
+
 function fmtMm(v: number | null): string {
   return v == null ? "" : `${Math.round(v).toLocaleString("id-ID")} mm`;
 }
@@ -248,6 +327,11 @@ function IsiRiwayat() {
                       <span className="size-2 rounded-full" style={{ background: LABEL_STATUS[st].warna }} />
                       {LABEL_STATUS[st].teks}
                     </span>
+                    {(k.prisma?.length ?? 0) > 1 && (
+                      <span className="mt-1 block text-xs text-(--ink-3)">
+                        {k.prisma!.filter((p) => p.verifikasi).length}/{k.prisma!.length} prisma terverifikasi
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 text-(--ink)">
                     {k.dikonfirmasi ? (
@@ -263,27 +347,21 @@ function IsiRiwayat() {
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-(--ink)">
-                    {k.hasil ? (
-                      <>
-                        <b className={k.hasil === "benar" ? "text-[#d03b3b]" : "text-[#0a7d0a]"}>
-                          {k.hasil === "benar" ? "Benar" : "Palsu"}
-                        </b>
-                        {k.penyebab && <span className="block text-xs text-(--ink-2)">{k.penyebab}</span>}
-                        <span className="block text-xs text-(--ink-3)">
-                          {k.diverifikasiOleh} · {fmtWaktuPendek(k.diverifikasi)}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-(--ink-3)">—</span>
-                    )}
+                    <SelVerifikasi k={k} />
                   </td>
                   <td className="max-w-[18rem] px-3 py-2.5 text-xs leading-relaxed text-(--ink-2)">
-                    <CatatanPoin catatan={k.catatan} />
+                    <CatatanPoin catatan={[k.catatan ?? "", ...catatanVerifikasi(k)].filter((b) => b.trim()).join("\n")} />
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
                     {hanyaLihat ? (
                       <span className="text-xs text-(--ink-3)">
-                        {st === "perlu-konfirmasi" ? "Belum dikonfirmasi" : k.hasil ? `Terverifikasi ${k.hasil}` : "Menunggu verifikasi"}
+                        {st === "perlu-konfirmasi"
+                          ? "Belum dikonfirmasi"
+                          : k.hasil
+                            ? `Terverifikasi ${k.hasil}`
+                            : k.prisma?.some((p) => p.verifikasi)
+                              ? "Sebagian terverifikasi"
+                              : "Menunggu verifikasi"}
                       </span>
                     ) : st === "perlu-konfirmasi" ? (
                       <button
@@ -301,7 +379,7 @@ function IsiRiwayat() {
                         className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#303481]/40 bg-white px-2.5 py-1 text-xs font-semibold text-[#303481] hover:bg-[#303481]/5"
                       >
                         <ClipboardCheck className="h-3.5 w-3.5" />
-                        {k.hasil ? "Ubah" : "Verifikasi"}
+                        {k.hasil ? "Ubah" : k.prisma?.some((p) => p.verifikasi) ? "Lanjutkan" : "Verifikasi"}
                       </button>
                     )}
                   </td>

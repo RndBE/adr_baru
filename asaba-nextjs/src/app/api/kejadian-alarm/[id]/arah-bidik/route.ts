@@ -6,6 +6,7 @@ import { publishMqtt, topikPerintah } from "@/lib/mqtt";
 import { bacaId, gagal, namaOperator, tolakAksesKejadian } from "@/lib/api-kejadian";
 import { sudutKosong } from "@/lib/koreksi-azimut";
 import { rtsSibuk } from "@/lib/rts-sibuk";
+import { verifikasiBerlakuPer } from "@/lib/verifikasi-prisma-server";
 import {
   ALASAN_REKAM_ARAH_MATI,
   REKAM_ARAH_AKTIF,
@@ -44,6 +45,37 @@ const SLOT_MAKS = 50;
 function nomorSlot(idPrisma: string): number | null {
   const m = /^P(\d+)$/.exec(idPrisma.trim());
   return m ? Number(m[1]) : null;
+}
+
+/**
+ * Prisma yang diverifikasi BENAR dalam kejadian ini. Kejadian lama tanpa
+ * verifikasi per prisma (sebelum migrasi 037): semua prisma pemicu, bila
+ * kejadiannya diverifikasi benar.
+ */
+async function prismaBenar(
+  k: { id: number; hasil: string | null },
+  memicu: ReadonlySet<string>
+): Promise<Set<string>> {
+  const berlaku = (await verifikasiBerlakuPer([k.id])).get(k.id);
+  if (berlaku && berlaku.size > 0) {
+    return new Set([...berlaku.values()].filter((v) => v.hasil === "benar").map((v) => v.id_prisma));
+  }
+  return k.hasil === "benar" ? new Set(memicu) : new Set();
+}
+
+async function prismaMemicu(k: { site: string; mulai: Date; pulih: Date | null; prisma_puncak: string | null }) {
+  const pemicu = await prisma.logPeringatan.findMany({
+    where: {
+      site: k.site,
+      waktu: { gte: k.mulai, ...(k.pulih ? { lte: k.pulih } : {}) },
+      NOT: { ke: "Normal" },
+    },
+    select: { id_prisma: true },
+    distinct: ["id_prisma"],
+  });
+  const memicu = new Set(pemicu.map((p) => p.id_prisma));
+  if (k.prisma_puncak) memicu.add(k.prisma_puncak);
+  return memicu;
 }
 
 async function muatKejadian(teksId: string) {
@@ -97,25 +129,15 @@ export async function GET(_req: NextRequest, { params }: Konteks) {
     const idLogger = await getLoggerForSite(k.site);
     const faktor = cfg.koreksiAzimut?.faktorDerajat ?? 1;
 
-    const [daftar, terakhir, pemicu, sibuk] = await Promise.all([
+    const [daftar, terakhir, memicu, sibuk] = await Promise.all([
       prisma.$queryRaw<
         Array<{ id_prisma: string; nama_prisma: string; target_height: number; HA: string | null; VA: string | null; jenis: string }>
       >`SELECT id_prisma, nama_prisma, target_height, HA, VA, jenis FROM t_prisma WHERE site = ${k.site}`,
       tembakanTerakhir(k.site),
-      prisma.logPeringatan.findMany({
-        where: {
-          site: k.site,
-          waktu: { gte: k.mulai, ...(k.pulih ? { lte: k.pulih } : {}) },
-          NOT: { ke: "Normal" },
-        },
-        select: { id_prisma: true },
-        distinct: ["id_prisma"],
-      }),
+      prismaMemicu(k),
       idLogger ? rtsSibuk(idLogger) : Promise.resolve(null),
     ]);
-
-    const memicu = new Set(pemicu.map((p) => p.id_prisma));
-    if (k.prisma_puncak) memicu.add(k.prisma_puncak);
+    const benar = await prismaBenar(k, memicu);
 
     const prismaArah: PrismaArah[] = daftar
       .map((p) => ({ p, slot: nomorSlot(p.id_prisma) }))
@@ -133,6 +155,7 @@ export async function GET(_req: NextRequest, { params }: Konteks) {
           terakhir: t,
           geserM: t ? geserSampingM(tersimpan, t, t.SD, faktor) : null,
           memicu: memicu.has(p.id_prisma),
+          benar: benar.has(p.id_prisma),
         };
       });
 
@@ -169,9 +192,6 @@ export async function POST(req: NextRequest, { params }: Konteks) {
     const m = await muatKejadian((await params).id);
     if ("galat" in m) return m.galat;
     const { k } = m;
-    if (k.hasil !== "benar") {
-      return gagal(409, "Perbarui arah bidik hanya untuk kejadian yang diverifikasi Benar.");
-    }
     if (!REKAM_ARAH_AKTIF) return gagal(409, ALASAN_REKAM_ARAH_MATI);
 
     const slot = Number(body.slot);
@@ -179,6 +199,13 @@ export async function POST(req: NextRequest, { params }: Konteks) {
       return gagal(400, `slot harus bilangan bulat 1–${SLOT_MAKS}`);
     }
     const idPrisma = `P${slot}`;
+    // Kejadian lama tanpa verifikasi per prisma: seperti dulu, semua slot
+    // boleh bila kejadiannya diverifikasi benar.
+    const berlaku = (await verifikasiBerlakuPer([k.id])).get(k.id);
+    const boleh = berlaku && berlaku.size > 0 ? berlaku.get(idPrisma)?.hasil === "benar" : k.hasil === "benar";
+    if (!boleh) {
+      return gagal(409, `Perbarui arah bidik hanya untuk prisma yang diverifikasi Benar — ${idPrisma} belum.`);
+    }
     const baris = await prisma.$queryRaw<Array<{ HA: string | null; VA: string | null }>>`
       SELECT HA, VA FROM t_prisma WHERE site = ${k.site} AND id_prisma = ${idPrisma} LIMIT 1
     `;

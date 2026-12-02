@@ -16,6 +16,7 @@ import {
   type ArahDiperbarui,
   type HasilEws,
   type KejadianRingkas,
+  type PrismaKejadian,
   bergeserSesudahKonfirmasi,
   catatanAlarmUlang,
   langkahKejadian,
@@ -37,6 +38,12 @@ import { geserTerkonfirmasi } from "@/lib/aturan-konfirmasi-sesi";
 import type { rotateEN } from "@/lib/coordinates";
 import { type EwsTerkirim, perluKirimEws, tingkatUntukEws } from "@/lib/ews";
 import { sendEwsLevel } from "@/lib/mqtt";
+import {
+  gugurkanVerifikasi,
+  prismaKejadianPer,
+  verifikasiBerlakuPer,
+  verifikasiBerlakuUntuk,
+} from "@/lib/verifikasi-prisma-server";
 
 /** Date jam dinding dari Prisma → "YYYY-MM-DD HH:mm:ss". Medan UTC-nya SUDAH jam dinding. */
 export function teksWaktuDb(d: Date | null): string | null {
@@ -57,7 +64,9 @@ export function keRingkas(
   /** Nama prisma berkunci "site\0slot" (Prism Config sekarang). */
   namaPrisma?: ReadonlyMap<string, string | null>,
   /** Nama prisma puncak SAAT kejadian dimulai (rts.sensor3); diutamakan. */
-  namaSaatItu?: string | null
+  namaSaatItu?: string | null,
+  /** Prisma terlibat beserta verifikasinya (verifikasi-prisma-server.ts). */
+  prismaKejadian?: PrismaKejadian[]
 ): KejadianRingkas {
   return {
     id: k.id,
@@ -84,6 +93,7 @@ export function keRingkas(
     tingkatDibungkam: asStatusLabel(k.tingkat_dibungkam),
     adaEws,
     arahDiperbarui,
+    prisma: prismaKejadian,
   };
 }
 
@@ -115,11 +125,13 @@ async function arahDiperbaruiPer(
   namaDi: ReadonlyMap<string, string | null>
 ): Promise<Map<number, ArahDiperbarui[]>> {
   const hasil = new Map<number, ArahDiperbarui[]>();
-  const benar = baris.filter((b) => b.hasil === "benar").map((b) => b.id);
-  if (benar.length === 0) return hasil;
+  // Semua kejadian, bukan hanya yang ringkasannya "benar": sejak verifikasi
+  // per prisma (migrasi 037) prisma yang benar bisa ada di kejadian yang
+  // ringkasannya belum terisi.
+  const ids = baris.map((b) => b.id);
   try {
     const acuan = await prisma.acuanPrisma.findMany({
-      where: { id_kejadian: { in: benar } },
+      where: { id_kejadian: { in: ids } },
       orderBy: { id: "asc" },
       select: { id_kejadian: true, site: true, id_prisma: true, ditetapkan: true, oleh: true },
     });
@@ -156,7 +168,11 @@ export async function ringkasKejadian(
   });
   const peta = new Map(site.map((s) => [s.slug, s]));
   const nama = await namaPrismaSite(baris.map((b) => b.site));
-  const [arah, saatItu] = await Promise.all([arahDiperbaruiPer(baris, nama), namaPuncakSaatItu(baris)]);
+  const [arah, saatItu, prismaKej] = await Promise.all([
+    arahDiperbaruiPer(baris, nama),
+    namaPuncakSaatItu(baris),
+    prismaKejadianPer(baris, nama),
+  ]);
   return baris
     .filter((b) => !hanyaSiteAktif || peta.get(b.site)?.aktif)
     .map((b) => {
@@ -167,7 +183,8 @@ export async function ringkasKejadian(
         s ? Boolean(s.id_logger_ews) : undefined,
         arah.get(b.id) ?? [],
         nama,
-        saatItu.get(b.id)
+        saatItu.get(b.id),
+        prismaKej.get(b.id) ?? []
       );
     });
 }
@@ -427,14 +444,17 @@ async function memburukSejak(
     )
   );
   const bergeser = await bergeserLagi(posisiTeks, prismaSiklus, rotasi);
-  if (naik.length === 0 && bergeser.length === 0) return { naik, bergeser };
-  // Hasilnya hanya dipakai untuk teks catatan kejadian dan log: slot diganti
-  // label "DF5 (P4)" supaya Riwayat Alarm menyebut nama yang tampil di website.
-  const nama = await namaPrismaSite([aktif.site]);
+  // Untuk teks catatan kejadian dan log, idPrisma diganti label "DF5 (P4)"
+  // supaya Riwayat Alarm menyebut nama yang tampil di website. `slot` tetap
+  // menyimpan id aslinya, untuk menggugurkan verifikasi prisma itu.
+  const nama =
+    naik.length === 0 && bergeser.length === 0
+      ? new Map<string, string | null>()
+      : await namaPrismaSite([aktif.site]);
   const label = (id: string) => labelPrisma(id, nama.get(`${aktif.site}\u0000${id}`));
   return {
-    naik: naik.map((p) => ({ ...p, idPrisma: label(p.idPrisma) })),
-    bergeser: bergeser.map((p) => ({ ...p, idPrisma: label(p.idPrisma) })),
+    naik: naik.map((p) => ({ ...p, slot: p.idPrisma, idPrisma: label(p.idPrisma) })),
+    bergeser: bergeser.map((p) => ({ ...p, slot: p.idPrisma, idPrisma: label(p.idPrisma) })),
   };
 }
 
@@ -497,6 +517,16 @@ async function batalkanKonfirmasiBilaNaik(
   );
   if (naik.length === 0 && bergeser.length === 0) return;
 
+  // Verifikasi per prisma (migrasi 037): yang gugur hanya milik prisma yang
+  // naik/bergeser lagi. Prisma lain tetap terverifikasi.
+  const labelSlot = new Map([...naik, ...bergeser].map((p) => [p.slot, p.idPrisma]));
+  const gugur = await verifikasiBerlakuUntuk(aktif.id, [...labelSlot.keys()]);
+  // Kejadian yang diverifikasi per prisma: ringkasan "diverifikasi BENAR"
+  // menyesatkan di catatan (itu hanya berarti satu prisma benar) — yang
+  // disebut cukup verifikasi prisma yang gugur.
+  const perPrisma =
+    gugur.length > 0 || ((await verifikasiBerlakuPer([aktif.id])).get(aktif.id)?.size ?? 0) > 0;
+
   const catatan = catatanAlarmUlang({
     catatan: aktif.catatan,
     waktu: teksWaktuDb(waktu) ?? "",
@@ -507,13 +537,15 @@ async function batalkanKonfirmasiBilaNaik(
       waktu: teksWaktuDb(aktif.dikonfirmasi),
       tingkat: asStatusLabel(aktif.tingkat_dikonfirmasi),
     },
-    diverifikasi: aktif.diverifikasi
-      ? {
-          hasil: aktif.hasil === "benar" || aktif.hasil === "palsu" ? aktif.hasil : null,
-          oleh: aktif.diverifikasi_oleh,
-          waktu: teksWaktuDb(aktif.diverifikasi),
-        }
-      : null,
+    diverifikasi:
+      aktif.diverifikasi && !perPrisma
+        ? {
+            hasil: aktif.hasil === "benar" || aktif.hasil === "palsu" ? aktif.hasil : null,
+            oleh: aktif.diverifikasi_oleh,
+            waktu: teksWaktuDb(aktif.diverifikasi),
+          }
+        : null,
+    verifikasiDiulang: gugur.map((g) => ({ label: labelSlot.get(g.idPrisma) ?? g.idPrisma, hasil: g.hasil })),
   });
   const ubah = await prisma.kejadianAlarm.updateMany({
     where: { id: aktif.id, pulih: null, dikonfirmasi: aktif.dikonfirmasi },
@@ -535,6 +567,10 @@ async function batalkanKonfirmasiBilaNaik(
     },
   });
   if (ubah.count > 0) {
+    await gugurkanVerifikasi(
+      gugur.map((g) => g.id),
+      waktu
+    ).catch((e) => console.error(`[kejadian] #${aktif.id}: verifikasi prisma gagal digugurkan:`, e instanceof Error ? e.message : e));
     console.log(
       `[peringatan][kejadian] ${aktif.site} #${aktif.id}: ` +
         [

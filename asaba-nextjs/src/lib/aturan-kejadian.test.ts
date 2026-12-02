@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  CATATAN_MAKS,
+  RIWAYAT_MAKS,
   bolehVerifikasi,
   catatTutupModal,
   catatanAlarmUlang,
@@ -173,13 +173,25 @@ assert.match(
   /^\[23 Nov 16:59\] Alarm menyala lagi: P1 naik ke Siaga\. Sebelumnya dikonfirmasi Siaga oleh Andi, 23 Nov 16:21\.$/
 );
 const panjang = catatanAlarmUlang({
-  catatan: "x".repeat(CATATAN_MAKS),
+  catatan: "x".repeat(RIWAYAT_MAKS),
   waktu: "2026-11-23 16:59:55",
   naik: [{ idPrisma: "P1", tingkat: "Awas" }],
   dikonfirmasi: { oleh: "Andi", waktu: "2026-11-23 16:21:35", tingkat: "Awas" },
   diverifikasi: null,
 });
-assert.equal(panjang.length, CATATAN_MAKS, "dipotong ke batas catatan");
+assert.equal(panjang.length, RIWAYAT_MAKS, "dipotong ke batas riwayat");
+assert.match(
+  catatanAlarmUlang({
+    catatan: null,
+    waktu: "2026-12-01 13:26:00",
+    naik: [{ idPrisma: "DF5 (P4)", tingkat: "Waspada" }],
+    dikonfirmasi: { oleh: "Andi", waktu: "2026-12-01 12:27:00", tingkat: "Waspada" },
+    diverifikasi: null,
+    verifikasiDiulang: [{ label: "DF5 (P4)", hasil: "benar" }],
+  }),
+  /oleh Andi, 1 Des 12:27; verifikasi DF5 \(P4\) BENAR diulang\.$/,
+  "verifikasi per prisma yang gugur disebut"
+);
 assert.ok(panjang.startsWith("…") && panjang.endsWith("23 Nov 16:21."), "yang dipotong bagian tertua");
 
 // ── validasiVerifikasi ──────────────────────────────────────────────────────

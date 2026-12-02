@@ -795,6 +795,28 @@ model KejadianAlarm {
   @@map("kejadian_alarm")
 }
 
+/// Hasil cek lapangan satu prisma dalam satu kejadian alarm (migrasi 037).
+/// Yang berlaku: `batal` NULL. Hasil di kejadian_alarm jadi ringkasannya.
+model VerifikasiPrisma {
+  id                Int       @id @default(autoincrement())
+  id_kejadian       Int
+  site              String    @db.VarChar(50)
+  id_prisma         String    @db.VarChar(20)
+  /// "benar" (pergeseran nyata) atau "palsu".
+  hasil             String    @db.VarChar(10)
+  penyebab          String?   @db.VarChar(50)
+  catatan           String?   @db.Text
+  diverifikasi      DateTime  @db.DateTime(0)
+  diverifikasi_oleh String?   @db.VarChar(100)
+  /// Tidak berlaku lagi sejak kapan: diubah, atau prismanya naik lagi.
+  batal             DateTime? @db.DateTime(0)
+  /// "diubah" atau "naik".
+  alasan_batal      String?   @db.VarChar(20)
+
+  @@index([id_kejadian, id_prisma], map: "verifikasi_prisma_kejadian_idx")
+  @@map("verifikasi_prisma")
+}
+
 /// Acuan baru per prisma sesudah arah bidiknya diperbarui: tembakan yang
 /// sudutnya ditulis ke slot RTS menggantikan R0 untuk prisma itu, di sesi
 /// sesudah sesi tembakannya. Lihat migrasi 025 dan src/lib/aturan-acuan.ts.

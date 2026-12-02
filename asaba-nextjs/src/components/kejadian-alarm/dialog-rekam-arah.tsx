@@ -117,7 +117,7 @@ export function DialogRekamArah({
         const r = json.data;
         setRencana(r);
         if (pilihUlang) {
-          setPilih(new Set(r.prisma.filter((p) => p.memicu && p.terakhir).map((p) => p.slot)));
+          setPilih(new Set(r.prisma.filter((p) => p.benar && p.terakhir).map((p) => p.slot)));
         }
       } catch (e) {
         setGalatMuat(e instanceof Error ? e.message : "Gagal memuat");
@@ -308,7 +308,9 @@ export function DialogRekamArah({
             </thead>
             <tbody>
               {daftar.map((p) => {
-                const bisa = p.terakhir !== null;
+                // Hanya prisma yang diverifikasi Benar (verifikasi per prisma):
+                // server menolak slot lain.
+                const bisa = p.terakhir !== null && p.benar;
                 return (
                   <tr key={p.slot} className="border-b border-(--line) align-top last:border-b-0">
                     <td className="px-1 py-2.5">
@@ -326,6 +328,11 @@ export function DialogRekamArah({
                       <span className="block text-[11px] text-(--ink-3)">
                         slot {p.slot}
                         {p.memicu && <span className="ml-1.5 font-semibold text-[#c62828]">pemicu</span>}
+                        {p.benar ? (
+                          <span className="ml-1.5 font-semibold text-[#c62828]">· benar</span>
+                        ) : (
+                          p.memicu && <span className="ml-1.5">· bukan benar</span>
+                        )}
                       </span>
                     </td>
                     <td className="px-2 py-2.5">

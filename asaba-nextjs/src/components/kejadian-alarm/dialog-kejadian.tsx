@@ -22,6 +22,7 @@ import {
   type HasilEws,
   type HasilLapangan,
   type KejadianRingkas,
+  type PrismaKejadian,
 } from "@/lib/aturan-kejadian";
 import { type StatusLabel, indeksStatus } from "@/lib/ambang";
 import type { PrismaAlarm } from "@/lib/alarm-ambang";
@@ -71,7 +72,7 @@ function fmtMm(v: number | null): string {
   return v == null ? "—" : `${Math.round(v).toLocaleString("id-ID")} mm`;
 }
 
-/** Ringkasan kejadian di kepala dialog verifikasi. */
+/** Ringkasan kejadian di kepala dialog verifikasi. Prismanya didaftar di bawahnya. */
 function Ringkasan({ k, tingkat }: { k: KejadianRingkas; tingkat: StatusLabel }) {
   return (
     <div className="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-[10px] bg-(--paper) px-3.5 py-3 text-[12.5px]">
@@ -85,15 +86,10 @@ function Ringkasan({ k, tingkat }: { k: KejadianRingkas; tingkat: StatusLabel })
         )}
       </span>
       <span className="text-(--ink-3)">Mulai</span>
-      <span className="text-(--ink)">{fmtWaktuPendek(k.mulai)}</span>
-      {k.prismaPuncak && (
-        <>
-          <span className="text-(--ink-3)">Prisma</span>
-          <span className="text-(--ink)">
-            {k.labelPrismaPuncak ?? k.prismaPuncak} · {fmtMm(k.nilaiPuncakMm)}
-          </span>
-        </>
-      )}
+      <span className="text-(--ink)">
+        {fmtWaktuPendek(k.mulai)}
+        {k.pulih ? ` · pulih ${fmtWaktuPendek(k.pulih)}` : " · masih aktif"}
+      </span>
       {k.dikonfirmasi && (
         <>
           <span className="text-(--ink-3)">Dikonfirmasi</span>
@@ -343,6 +339,42 @@ export function PemberitahuanEwsGagal({ onClose }: { onClose: () => void }) {
 
 // ─── Verifikasi ─────────────────────────────────────────────────────────────
 
+type Pilihan = { hasil: HasilLapangan | null; penyebab: string };
+
+/**
+ * Prisma kejadian untuk dialog. Jawaban lama tanpa daftar prisma: prisma
+ * puncak saja.
+ */
+function prismaDialog(k: KejadianRingkas): PrismaKejadian[] {
+  if (k.prisma && k.prisma.length > 0) return k.prisma;
+  if (!k.prismaPuncak) return [];
+  return [
+    {
+      idPrisma: k.prismaPuncak,
+      label: k.labelPrismaPuncak ?? k.prismaPuncak,
+      tingkatMaks: k.tingkatPuncak,
+      tingkatSekarang: null,
+      nilaiMm: k.nilaiPuncakMm,
+      verifikasi: null,
+    },
+  ];
+}
+
+/** Pilihan berbeda dari verifikasi yang tersimpan = ikut disimpan. */
+function berubah(p: PrismaKejadian, x: Pilihan | undefined): boolean {
+  if (!x?.hasil) return false;
+  const v = p.verifikasi;
+  if (!v) return true;
+  return x.hasil !== v.hasil || (x.hasil === "palsu" && x.penyebab !== (v.penyebab ?? ""));
+}
+
+/**
+ * Verifikasi lapangan PER PRISMA (diminta 2 Des 2026): dalam satu kejadian
+ * ada prisma yang benar bergeser dan ada yang palsu. Tiap prisma terlibat
+ * dipilih Benar/Palsu sendiri; boleh sebagian, sisanya tetap "belum". Satu
+ * catatan untuk semua yang disimpan bersamaan. Riwayat sistem kejadian
+ * (alarm menyala lagi, bunyi dimatikan otomatis) tampil terpisah, hanya baca.
+ */
 export function DialogVerifikasi({
   kejadian: k,
   onClose,
@@ -352,32 +384,65 @@ export function DialogVerifikasi({
   onClose: () => void;
   onSelesai: () => void;
 }) {
-  const [hasil, setHasil] = useState<HasilLapangan | null>(k.hasil);
-  const [penyebab, setPenyebab] = useState(k.penyebab ?? "");
-  const [catatan, setCatatan] = useState(k.catatan ?? "");
+  const daftar = prismaDialog(k);
+  const adaPerPrisma = daftar.some((p) => p.verifikasi !== null);
+  // Kejadian lama (satu hasil untuk semua): hasilnya diisikan ke tiap prisma
+  // sebagai titik awal, supaya "Ubah" cukup membetulkan yang berbeda.
+  const warisan = !adaPerPrisma && k.hasil !== null;
+  const [pilihan, setPilihan] = useState<Record<string, Pilihan>>(() =>
+    Object.fromEntries(
+      daftar.map((p) => [
+        p.idPrisma,
+        p.verifikasi
+          ? { hasil: p.verifikasi.hasil, penyebab: p.verifikasi.penyebab ?? "" }
+          : warisan
+            ? { hasil: k.hasil, penyebab: k.hasil === "palsu" ? (k.penyebab ?? "") : "" }
+            : { hasil: null, penyebab: "" },
+      ])
+    )
+  );
+  const [catatan, setCatatan] = useState("");
   const [kode, setKode] = useState("");
   const perluKode = usePerluKode();
   const [proses, setProses] = useState(false);
   const [galat, setGalat] = useState("");
+
+  const disimpan = daftar.filter((p) => berubah(p, pilihan[p.idPrisma]));
+  const kurangPenyebab = disimpan.filter((p) => pilihan[p.idPrisma]?.hasil === "palsu" && !pilihan[p.idPrisma]?.penyebab);
+  const sudah = daftar.filter((p) => p.verifikasi !== null).length;
+
   // Pergeseran yang benar membuat arah bidik tersimpan meleset dari prisma.
-  // Dicentang bawaan; untuk kejadian yang sudah pernah diverifikasi Benar
-  // (membuka "Ubah"), rekam ulangnya mungkin sudah dilakukan.
-  //
-  // Bila sudah dilakukan (tercatat di acuan_prisma untuk kejadian ini), centang
-  // tidak ditawarkan lagi — yang tampil keterangan "sudah diperbarui". Diminta
-  // 29 Nov 2026: centang yang muncul lagi di "Ubah verifikasi" membuat operator
-  // tidak tahu apakah arah bidiknya sudah diperbarui.
+  // Ditawarkan bila ada prisma yang dipilih Benar dan arahnya belum
+  // diperbarui untuk kejadian ini (diminta 29 Nov 2026: centang yang muncul
+  // lagi membuat operator tidak tahu apakah sudah diperbarui).
   const sudahDiperbarui = k.arahDiperbarui ?? [];
-  const [perbaruiArah, setPerbaruiArah] = useState(
-    REKAM_ARAH_AKTIF && k.hasil !== "benar" && sudahDiperbarui.length === 0
+  const slotDiperbarui = new Set(sudahDiperbarui.map((a) => a.idPrisma));
+  const benarBelumArah = daftar.filter(
+    (p) => pilihan[p.idPrisma]?.hasil === "benar" && !slotDiperbarui.has(p.idPrisma)
   );
+  const [perbaruiArah, setPerbaruiArah] = useState(REKAM_ARAH_AKTIF);
   const [tahap, setTahap] = useState<"isi" | "arah">("isi");
 
   const lengkap =
-    hasil !== null &&
-    (hasil === "benar" || penyebab !== "") &&
+    disimpan.length > 0 &&
+    kurangPenyebab.length === 0 &&
     catatan.trim().length >= CATATAN_MIN &&
     (!perluKode || kode.trim() !== "");
+
+  const pilih = (p: PrismaKejadian, hasil: HasilLapangan) =>
+    setPilihan((lama) => {
+      const kini = lama[p.idPrisma];
+      // Klik pilihan yang sedang aktif = kembali ke yang tersimpan.
+      if (kini?.hasil === hasil) {
+        return {
+          ...lama,
+          [p.idPrisma]: p.verifikasi
+            ? { hasil: p.verifikasi.hasil, penyebab: p.verifikasi.penyebab ?? "" }
+            : { hasil: null, penyebab: "" },
+        };
+      }
+      return { ...lama, [p.idPrisma]: { hasil, penyebab: hasil === "palsu" ? (kini?.penyebab ?? "") : "" } };
+    });
 
   const simpan = async () => {
     if (proses || !lengkap) return;
@@ -386,12 +451,14 @@ export function DialogVerifikasi({
     try {
       await kirim(`/api/kejadian-alarm/${k.id}/verifikasi`, {
         kode_akses: kode,
-        hasil,
-        penyebab: hasil === "palsu" ? penyebab : null,
         catatan,
+        prisma: disimpan.map((p) => {
+          const x = pilihan[p.idPrisma];
+          return { id_prisma: p.idPrisma, hasil: x.hasil, penyebab: x.hasil === "palsu" ? x.penyebab : null };
+        }),
       });
       onSelesai();
-      if (REKAM_ARAH_AKTIF && hasil === "benar" && perbaruiArah) setTahap("arah");
+      if (REKAM_ARAH_AKTIF && perbaruiArah && benarBelumArah.length > 0) setTahap("arah");
       else onClose();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Terjadi kesalahan");
@@ -400,19 +467,14 @@ export function DialogVerifikasi({
     }
   };
 
-  const pilihan: Array<{ nilai: HasilLapangan; judul: string; ket: string; warna: string }> = [
-    { nilai: "benar", judul: "Benar", ket: "Pergeseran nyata di lapangan", warna: "var(--st-awas)" },
-    { nilai: "palsu", judul: "Palsu", ket: "Bukan pergeseran sungguhan", warna: "var(--st-normal)" },
-  ];
-
   if (tahap === "arah") return <DialogRekamArah kejadian={k} kode={kode} onClose={onClose} />;
 
   return (
     <ModalShell
-      judul={k.diverifikasi ? "Ubah verifikasi" : "Verifikasi alarm"}
-      keterangan="Hasil pengecekan lapangan, disimpan di riwayat dan dikabarkan ke WhatsApp."
+      judul={sudah > 0 ? "Ubah verifikasi" : "Verifikasi alarm"}
+      keterangan="Hasil pengecekan lapangan per prisma, disimpan di riwayat dan dikabarkan ke WhatsApp."
       ikon={<ClipboardCheck className="size-4.5" />}
-      lebar="max-w-[460px]"
+      lebar="max-w-[520px]"
       onClose={onClose}
       bisaDitutup={!proses}
       footer={
@@ -422,7 +484,7 @@ export function DialogVerifikasi({
           </button>
           <button type="button" onClick={simpan} disabled={proses || !lengkap} className={TOMBOL_UTAMA}>
             {proses && <Loader2 className="size-4 animate-spin" />}
-            Simpan verifikasi
+            {disimpan.length > 0 ? `Simpan ${disimpan.length} prisma` : "Simpan verifikasi"}
           </button>
         </>
       }
@@ -430,66 +492,114 @@ export function DialogVerifikasi({
       {galat && <ModalError>{galat}</ModalError>}
       <Ringkasan k={k} tingkat={k.tingkatPuncak} />
 
-      <p className={LABEL}>Hasil pengecekan</p>
-      <div role="radiogroup" className="mb-4 grid grid-cols-2 gap-2">
-        {pilihan.map((p) => {
-          const dipilih = hasil === p.nilai;
-          return (
-            <button
-              key={p.nilai}
-              type="button"
-              role="radio"
-              aria-checked={dipilih}
-              onClick={() => setHasil(p.nilai)}
-              className={cn(
-                "cursor-pointer rounded-[10px] border px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40",
-                dipilih ? "border-transparent ring-2" : "border-(--line) hover:bg-(--paper)"
-              )}
-              style={dipilih ? { boxShadow: `inset 0 0 0 2px ${p.warna}` } : undefined}
-            >
-              <span className="flex items-center gap-2 text-[13px] font-semibold text-(--ink)">
-                <span
-                  className="size-2.5 rounded-full"
-                  style={{ background: dipilih ? p.warna : "var(--line)" }}
-                />
-                {p.judul}
-              </span>
-              <span className="mt-0.5 block text-[11.5px] text-(--ink-3)">{p.ket}</span>
-            </button>
-          );
-        })}
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        <p className={cn(LABEL, "mb-0")}>Hasil pengecekan per prisma</p>
+        <span className="text-[11.5px] text-(--ink-3)">
+          {sudah} dari {daftar.length} sudah diverifikasi
+        </span>
       </div>
-
-      {hasil === "palsu" && (
-        <div className="mb-4">
-          <label htmlFor="penyebab-palsu" className={LABEL}>
-            Penyebab
-          </label>
-          <select
-            id="penyebab-palsu"
-            value={penyebab}
-            onChange={(e) => setPenyebab(e.target.value)}
-            className={cn(INPUT, "cursor-pointer")}
-          >
-            <option value="" disabled>
-              Pilih penyebab…
-            </option>
-            {PENYEBAB_PALSU.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
+      {warisan && (
+        <p className="mb-2 text-[11.5px] leading-relaxed text-(--ink-3)">
+          Kejadian ini dulu diverifikasi satu untuk semua ({k.hasil}). Hasil itu sudah diisikan ke tiap prisma;
+          betulkan yang berbeda.
+        </p>
+      )}
+      {daftar.length === 0 ? (
+        <p className="mb-4 rounded-[10px] bg-(--paper) px-3.5 py-3 text-[12.5px] text-(--ink-2)">
+          Tidak ada prisma yang tercatat naik dalam kejadian ini.
+        </p>
+      ) : (
+        <ul className="mb-4">
+          {daftar.map((p) => {
+            const x = pilihan[p.idPrisma];
+            const ubah = berubah(p, x);
+            const v = p.verifikasi;
+            return (
+              <li key={p.idPrisma} className="border-t border-(--line) py-2.5 first:border-t-0">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-(--ink)">
+                      {p.label}
+                      <LencanaTingkat tingkat={p.tingkatMaks} />
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-(--ink-3)">
+                      {p.tingkatSekarang
+                        ? `sekarang ${p.tingkatSekarang}${p.nilaiMm !== null ? ` · ${fmtMm(p.nilaiMm)}` : ""}`
+                        : p.nilaiMm !== null
+                          ? `tertinggi ${fmtMm(p.nilaiMm)}`
+                          : "pergeseran tidak tercatat"}
+                      {" · "}
+                      {ubah ? (
+                        <span className="font-semibold text-(--navy)">akan disimpan</span>
+                      ) : v ? (
+                        <span title={v.catatan ?? undefined}>
+                          {v.hasil === "benar" ? "Benar" : "Palsu"}, {v.oleh ?? "petugas"} {fmtWaktuPendek(v.waktu)}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#c62828]">belum diverifikasi</span>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label={`Hasil ${p.label}`}
+                    className="flex shrink-0 overflow-hidden rounded-[8px] ring-1 ring-(--line)"
+                  >
+                    {(["benar", "palsu"] as const).map((h) => {
+                      const dipilih = x?.hasil === h;
+                      const warna = h === "benar" ? "var(--st-awas)" : "var(--st-normal)";
+                      return (
+                        <button
+                          key={h}
+                          type="button"
+                          role="radio"
+                          aria-checked={dipilih}
+                          onClick={() => pilih(p, h)}
+                          className={cn(
+                            "cursor-pointer px-3 py-1.5 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40 focus-visible:ring-inset",
+                            h === "palsu" && "border-l border-(--line)",
+                            dipilih ? "text-white" : "bg-white text-(--ink-2) hover:bg-(--paper)"
+                          )}
+                          style={dipilih ? { background: warna } : undefined}
+                        >
+                          {h === "benar" ? "Benar" : "Palsu"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {x?.hasil === "palsu" && (
+                  <select
+                    aria-label={`Penyebab palsu ${p.label}`}
+                    value={x.penyebab}
+                    onChange={(e) =>
+                      setPilihan((lama) => ({ ...lama, [p.idPrisma]: { hasil: "palsu", penyebab: e.target.value } }))
+                    }
+                    className={cn(INPUT, "mt-2 h-9 cursor-pointer text-[12.5px]")}
+                  >
+                    <option value="" disabled>
+                      Pilih penyebab…
+                    </option>
+                    {PENYEBAB_PALSU.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
-      {hasil === "benar" && (
+      {daftar.some((p) => pilihan[p.idPrisma]?.hasil === "benar") && (
         <div className="mb-4 rounded-[10px] bg-(--st-awas)/8 px-3 py-2.5 text-[12px] leading-relaxed text-(--ink-2)">
           <p>
-            Verifikasi tidak mengubah perhitungan. Status kembali Normal setelah R0 diganti (saat
-            keadaan sudah aman) atau ambangnya diubah.
+            Verifikasi tidak mengubah perhitungan. Status prisma yang benar kembali Normal setelah arah bidiknya
+            diperbarui, R0 diganti (saat keadaan sudah aman), atau ambangnya diubah.
           </p>
-          {sudahDiperbarui.length > 0 ? (
+          {sudahDiperbarui.length > 0 && (
             <div className="mt-2 flex items-start gap-2 text-(--ink)">
               <CircleCheck className="mt-0.5 size-4 shrink-0 text-(--st-normal)" aria-hidden="true" />
               <div>
@@ -504,22 +614,23 @@ export function DialogVerifikasi({
                 </ul>
               </div>
             </div>
-          ) : REKAM_ARAH_AKTIF && (
-          <label className="mt-2 flex cursor-pointer items-start gap-2 text-(--ink)">
-            <input
-              type="checkbox"
-              checked={perbaruiArah}
-              onChange={(e) => setPerbaruiArah(e.target.checked)}
-              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-(--navy)"
-            />
-            <span>
-              <b className="font-semibold">Perbarui arah bidik prisma setelah disimpan.</b>{" "}
-              <span className="text-(--ink-2)">
-                Sudut HA/VA slot prisma yang bergeser di RTS diganti dengan posisi barunya. Prismanya dipilih di
-                langkah berikut.
+          )}
+          {REKAM_ARAH_AKTIF && benarBelumArah.length > 0 && (
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-(--ink)">
+              <input
+                type="checkbox"
+                checked={perbaruiArah}
+                onChange={(e) => setPerbaruiArah(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-(--navy)"
+              />
+              <span>
+                <b className="font-semibold">Perbarui arah bidik prisma yang benar setelah disimpan.</b>{" "}
+                <span className="text-(--ink-2)">
+                  {benarBelumArah.map((p) => p.label).join(", ")}: sudut HA/VA slotnya di RTS diganti dengan posisi
+                  barunya. Prismanya dipastikan di langkah berikut.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
           )}
         </div>
       )}
@@ -536,12 +647,28 @@ export function DialogVerifikasi({
           placeholder="Apa yang ditemukan di lapangan, tindakan yang diambil"
           className={cn(INPUT, "h-auto resize-y py-2 leading-relaxed")}
         />
-        <p className="mt-1 text-right text-[11px] text-(--ink-3)">
-          {catatan.trim().length < CATATAN_MIN
-            ? `Minimal ${CATATAN_MIN} karakter`
-            : `${catatan.length}/${CATATAN_MAKS}`}
+        <p className="mt-1 flex justify-between gap-3 text-[11px] text-(--ink-3)">
+          <span>
+            {disimpan.length > 0
+              ? `Berlaku untuk ${disimpan.map((p) => p.label).join(", ")}.`
+              : "Pilih Benar atau Palsu pada prisma yang sudah dicek."}
+          </span>
+          <span className="shrink-0">
+            {catatan.trim().length < CATATAN_MIN
+              ? `Minimal ${CATATAN_MIN} karakter`
+              : `${catatan.length}/${CATATAN_MAKS}`}
+          </span>
         </p>
       </div>
+
+      {k.catatan?.trim() && (
+        <details className="mb-4 rounded-[10px] bg-(--paper) px-3.5 py-2.5 text-[12px] text-(--ink-2)">
+          <summary className="cursor-pointer font-semibold text-(--ink-2)">
+            Riwayat kejadian ({k.catatan.trim().split("\n").filter(Boolean).length} baris)
+          </summary>
+          <p className="mt-2 leading-relaxed whitespace-pre-line">{k.catatan.trim()}</p>
+        </details>
+      )}
 
       {perluKode && <InputKodeAkses nilai={kode} ubah={setKode} onEnter={simpan} />}
     </ModalShell>

@@ -209,6 +209,8 @@ export function catatanAlarmUlang(o: {
   bergeser?: ReadonlyArray<{ idPrisma: string; geserMm: number | null }>;
   dikonfirmasi: { oleh: string | null; waktu: string | null; tingkat: StatusLabel | null };
   diverifikasi: { hasil: HasilLapangan | null; oleh: string | null; waktu: string | null } | null;
+  /** Verifikasi per prisma yang gugur karena prisma itu naik lagi (migrasi 037). */
+  verifikasiDiulang?: ReadonlyArray<{ label: string; hasil: HasilLapangan }>;
 }): string {
   const prisma = [
     ...o.naik.map((p) => `${p.idPrisma} naik ke ${p.tingkat}`),
@@ -221,16 +223,30 @@ export function catatanAlarmUlang(o: {
     o.diverifikasi && o.diverifikasi.hasil
       ? `; diverifikasi ${o.diverifikasi.hasil.toUpperCase()} oleh ${o.diverifikasi.oleh ?? "operator"}, ${fmtWaktuPendek(o.diverifikasi.waktu)}`
       : "";
-  return tambahCatatan(o.catatan, `[${fmtWaktuPendek(o.waktu)}] Alarm menyala lagi: ${prisma}. Sebelumnya ${konf}${ver}.`);
+  const diulang = o.verifikasiDiulang?.length
+    ? `; verifikasi ${o.verifikasiDiulang.map((v) => `${v.label} ${v.hasil.toUpperCase()}`).join(", ")} diulang`
+    : "";
+  return tambahCatatan(
+    o.catatan,
+    `[${fmtWaktuPendek(o.waktu)}] Alarm menyala lagi: ${prisma}. Sebelumnya ${konf}${ver}${diulang}.`
+  );
 }
 
 /**
+ * Batas panjang riwayat sistem di kolom catatan kejadian. Sejak verifikasi
+ * per prisma (migrasi 037) catatan petugas disimpan per prisma, jadi kolom ini
+ * tidak lagi diketik ulang di dialog dan tidak terikat CATATAN_MAKS. Kejadian
+ * 1 Des 2026 sudah 989/1000 karakter sesudah tujuh baris sistem.
+ */
+export const RIWAYAT_MAKS = 4000;
+
+/**
  * Satu baris riwayat di bawah catatan kejadian. Terlalu panjang: bagian TERTUA
- * yang dipotong, supaya tetap muat di batas validasi verifikasi.
+ * yang dipotong.
  */
 export function tambahCatatan(catatan: string | null, baris: string): string {
   const teks = catatan?.trim() ? `${catatan.trim()}\n${baris}` : baris;
-  return teks.length > CATATAN_MAKS ? `…${teks.slice(-(CATATAN_MAKS - 1))}` : teks;
+  return teks.length > RIWAYAT_MAKS ? `…${teks.slice(-(RIWAYAT_MAKS - 1))}` : teks;
 }
 
 // ─── Verifikasi ─────────────────────────────────────────────────────────────
@@ -326,6 +342,36 @@ export interface KejadianRingkas {
    * centang pembaruan lagi. Kosong = belum pernah.
    */
   arahDiperbarui?: ArahDiperbarui[];
+  /**
+   * Prisma yang terlibat dalam kejadian ini (naik di atas Normal selama
+   * kejadian, ditambah prisma puncak), urut slot, beserta verifikasinya yang
+   * berlaku. Lihat aturan-verifikasi-prisma.ts. Kosong/tidak diisi pada
+   * jawaban lama.
+   */
+  prisma?: PrismaKejadian[];
+}
+
+/** Satu prisma dalam kejadian, untuk verifikasi per prisma (migrasi 037). */
+export interface PrismaKejadian {
+  idPrisma: string;
+  /** "DF5 (P4)" — lihat @/lib/label-prisma. */
+  label: string;
+  /** Tingkat resmi tertinggi prisma ini selama kejadian. */
+  tingkatMaks: StatusLabel;
+  /** Tingkat resmi sekarang; hanya untuk kejadian yang masih aktif. */
+  tingkatSekarang: StatusLabel | null;
+  /** Pergeseran sekarang (kejadian aktif) atau terbesar yang tercatat, mm. */
+  nilaiMm: number | null;
+  verifikasi: VerifikasiPrismaRingkas | null;
+}
+
+export interface VerifikasiPrismaRingkas {
+  hasil: HasilLapangan;
+  penyebab: string | null;
+  catatan: string | null;
+  oleh: string | null;
+  /** "YYYY-MM-DD HH:mm:ss" jam dinding WIB. */
+  waktu: string;
 }
 
 /** Satu pembaruan arah bidik yang tercatat untuk sebuah kejadian. */
