@@ -9,12 +9,18 @@
  * Bedanya dengan versi Python:
  *  - LWPOLYLINE (elevasi di kode 38) dan POLYLINE 2D (elevasi di kepala
  *    entitas) ikut dibaca, bukan hanya POLYLINE 3D.
- *  - Polyline yang seluruh tingginya 0 dibuang: itu garis batas, jalan, atau
- *    teks yang ikut tergambar, bukan kontur. Dihitung di `dibuang`.
+ *  - Berkas dibaca sebagai ALIRAN dan tiap garis langsung dirasterkan
+ *    (bacaKonturDxfBerkas + RasterKontur): Kontur.dxf BPP 1-4 per 28 Nov 2026
+ *    berukuran 511,6 MB, 41 ribu polyline, 2,6 juta simpul — dimuat utuh sebagai
+ *    satu string ia melewati batas panjang string Node.
+ *  - Polyline yang seluruh tingginya 0 dianggap garis batas/jalan/teks yang
+ *    ikut tergambar — KECUALI kontur lain di berkas itu memang menyentuh
+ *    sekitar 0 m (BPP 1-4: −0,2 … 43,6 m, layer Major punya kontur 0 m).
+ *    Keputusannya di akhir berkas; garis 0 m ditahan sampai saat itu.
  *  - Cuplikan di luar kotak dilewati, bukan ditempel ke tepi grid (np.clip
  *    lama menumpuk kontur luar di tepi sebagai tebing palsu).
  *
- * Murni (tanpa fs); teruji di kontur-dem.test.ts.
+ * Teruji di kontur-dem.test.ts.
  */
 import { deflateSync, inflateSync } from "node:zlib";
 
@@ -22,30 +28,39 @@ export type Titik3 = readonly [number, number, number];
 
 export interface HasilBacaDxf {
   garis: Titik3[][];
-  /** Polyline yang dibuang karena seluruh tingginya 0. */
+  /** Polyline yang dibuang karena seluruh tingginya 0 (dan kontur lain jauh dari 0 m). */
   dibuang: number;
 }
 
+/** Kontur lain sedekat ini ke 0 m = garis bertinggi 0 dianggap kontur sungguhan. */
+const BATAS_DEKAT_NOL_M = 2;
+/** Garis 0 m yang ditahan sampai akhir berkas, paling banyak sekian simpul. */
+const MAKS_SIMPUL_NOL = 2_000_000;
+
+type Simpul = { x?: number; y?: number; z?: number };
+
 /**
- * Baca garis kontur dari DXF teks (ASCII). DXF biner tidak didukung — galat
- * dengan pesan yang bisa ditindaklanjuti.
+ * Pembaca DXF ASCII per pasangan (kode grup, nilai). Garis yang selesai
+ * diserahkan ke `keluar` SEGERA, jadi tidak ada daftar garis yang ditumpuk di
+ * memori — kecuali garis bertinggi 0, yang ditahan sampai selesai() tahu
+ * apakah 0 m memang bagian dari medan.
  */
-export function bacaKonturDxf(teks: string): HasilBacaDxf {
-  if (teks.startsWith("AutoCAD Binary DXF")) {
-    throw new Error("DXF biner tidak didukung — simpan ulang sebagai DXF ASCII");
-  }
-  const baris = teks.split(/\r?\n/);
-  const garis: Titik3[][] = [];
-  let dibuang = 0;
+export class PembacaKonturDxf {
+  /** Garis bertinggi 0 yang akhirnya dibuang. */
+  dibuang = 0;
+  /** Garis yang diserahkan ke `keluar`. */
+  jumlah = 0;
+  private minAbsZ = Infinity;
+  private nol: Titik3[][] = [];
+  private simpulNol = 0;
+  private jenis: "" | "POLYLINE" | "VERTEX" | "LWPOLYLINE" = "";
+  private poly: { simpul: Simpul[]; elevasi: number; flag: number } | null = null;
+  private vx: Simpul | null = null;
+  private lw: { simpul: Simpul[]; elevasi: number } | null = null;
 
-  type Simpul = { x?: number; y?: number; z?: number };
-  // Entitas yang sedang dibaca.
-  let jenis: "" | "POLYLINE" | "VERTEX" | "LWPOLYLINE" = "";
-  let poly: { simpul: Simpul[]; elevasi: number; flag: number } | null = null;
-  let vx: Simpul | null = null;
-  let lw: { simpul: Simpul[]; elevasi: number } | null = null;
+  constructor(private readonly keluar: (garis: Titik3[]) => void) {}
 
-  const simpan = (simpul: Simpul[], elevasiKepala: number | null) => {
+  private simpan(simpul: Simpul[], elevasiKepala: number | null) {
     const t: Titik3[] = [];
     for (const s of simpul) {
       if (s.x === undefined || s.y === undefined) continue;
@@ -53,74 +68,137 @@ export function bacaKonturDxf(teks: string): HasilBacaDxf {
     }
     if (t.length < 2) return;
     if (t.every((p) => p[2] === 0)) {
-      dibuang++;
+      if (this.simpulNol + t.length <= MAKS_SIMPUL_NOL) {
+        this.nol.push(t);
+        this.simpulNol += t.length;
+      } else this.dibuang++;
       return;
     }
-    garis.push(t);
-  };
-  const tutupLw = () => {
-    if (lw) simpan(lw.simpul, lw.elevasi);
-    lw = null;
-  };
-  const tutupVertex = () => {
-    if (vx && poly) poly.simpul.push(vx);
-    vx = null;
-  };
-  const tutupPoly = () => {
-    tutupVertex();
-    if (poly) {
+    for (const p of t) if (p[2] !== 0 && Math.abs(p[2]) < this.minAbsZ) this.minAbsZ = Math.abs(p[2]);
+    this.jumlah++;
+    this.keluar(t);
+  }
+  private tutupLw() {
+    if (this.lw) this.simpan(this.lw.simpul, this.lw.elevasi);
+    this.lw = null;
+  }
+  private tutupVertex() {
+    if (this.vx && this.poly) this.poly.simpul.push(this.vx);
+    this.vx = null;
+  }
+  private tutupPoly() {
+    this.tutupVertex();
+    if (this.poly) {
       // Bit 8 = polyline 3D: tinggi ada di tiap simpul. Selain itu polyline 2D:
-      // satu elevasi di kepala entitas (kode 30), simpulnya bertinggi 0.
-      const tigaD = (poly.flag & 8) !== 0;
-      simpan(poly.simpul, tigaD ? null : poly.elevasi !== 0 ? poly.elevasi : null);
+      // satu elevasi di kepala entitas (kode 30), simpulnya bertinggi 0 atau sama.
+      const tigaD = (this.poly.flag & 8) !== 0;
+      this.simpan(this.poly.simpul, tigaD ? null : this.poly.elevasi !== 0 ? this.poly.elevasi : null);
     }
-    poly = null;
-  };
+    this.poly = null;
+  }
 
-  for (let i = 0; i + 1 < baris.length; i += 2) {
-    const kode = baris[i].trim();
-    const nilai = baris[i + 1].trim();
+  pasangan(kodeMentah: string, nilaiMentah: string): void {
+    const kode = kodeMentah.trim();
+    const nilai = nilaiMentah.trim();
     if (kode === "0") {
-      if (jenis === "LWPOLYLINE") tutupLw();
+      if (this.jenis === "LWPOLYLINE") this.tutupLw();
       if (nilai === "POLYLINE") {
-        tutupPoly();
-        poly = { simpul: [], elevasi: 0, flag: 0 };
-        jenis = "POLYLINE";
-      } else if (nilai === "VERTEX" && poly) {
-        tutupVertex();
-        vx = {};
-        jenis = "VERTEX";
+        this.tutupPoly();
+        this.poly = { simpul: [], elevasi: 0, flag: 0 };
+        this.jenis = "POLYLINE";
+      } else if (nilai === "VERTEX" && this.poly) {
+        this.tutupVertex();
+        this.vx = {};
+        this.jenis = "VERTEX";
       } else if (nilai === "SEQEND") {
-        tutupPoly();
-        jenis = "";
+        this.tutupPoly();
+        this.jenis = "";
       } else if (nilai === "LWPOLYLINE") {
-        tutupPoly();
-        lw = { simpul: [], elevasi: 0 };
-        jenis = "LWPOLYLINE";
+        this.tutupPoly();
+        this.lw = { simpul: [], elevasi: 0 };
+        this.jenis = "LWPOLYLINE";
       } else {
-        tutupPoly();
-        jenis = "";
+        this.tutupPoly();
+        this.jenis = "";
       }
-      continue;
+      return;
     }
+    if (this.jenis === "") return;
     const v = Number(nilai);
-    if (jenis === "VERTEX" && vx) {
-      if (kode === "10") vx.x = v;
-      else if (kode === "20") vx.y = v;
-      else if (kode === "30") vx.z = v;
-    } else if (jenis === "POLYLINE" && poly) {
-      if (kode === "30") poly.elevasi = v;
-      else if (kode === "70") poly.flag = v;
-    } else if (jenis === "LWPOLYLINE" && lw) {
+    if (this.jenis === "VERTEX" && this.vx) {
+      if (kode === "10") this.vx.x = v;
+      else if (kode === "20") this.vx.y = v;
+      else if (kode === "30") this.vx.z = v;
+    } else if (this.jenis === "POLYLINE" && this.poly) {
+      if (kode === "30") this.poly.elevasi = v;
+      else if (kode === "70") this.poly.flag = v;
+    } else if (this.jenis === "LWPOLYLINE" && this.lw) {
       // Tiap kode 10 memulai simpul baru; 20 melengkapi simpul terakhir.
-      if (kode === "10") lw.simpul.push({ x: v });
-      else if (kode === "20" && lw.simpul.length) lw.simpul[lw.simpul.length - 1].y = v;
-      else if (kode === "38") lw.elevasi = v;
+      if (kode === "10") this.lw.simpul.push({ x: v });
+      else if (kode === "20" && this.lw.simpul.length) this.lw.simpul[this.lw.simpul.length - 1].y = v;
+      else if (kode === "38") this.lw.elevasi = v;
     }
   }
-  tutupLw();
-  tutupPoly();
-  return { garis, dibuang };
+
+  selesai(): void {
+    this.tutupLw();
+    this.tutupPoly();
+    if (this.minAbsZ <= BATAS_DEKAT_NOL_M) {
+      for (const g of this.nol) {
+        this.jumlah++;
+        this.keluar(g);
+      }
+    } else this.dibuang += this.nol.length;
+    this.nol = [];
+  }
+}
+
+const PESAN_BINER = "DXF biner tidak didukung — simpan ulang sebagai DXF ASCII";
+
+/**
+ * Baca garis kontur dari DXF teks (ASCII) yang sudah di memori — untuk berkas
+ * kecil dan test. Berkas unggahan dibaca lewat bacaKonturDxfBerkas().
+ */
+export function bacaKonturDxf(teks: string): HasilBacaDxf {
+  if (teks.startsWith("AutoCAD Binary DXF")) throw new Error(PESAN_BINER);
+  const garis: Titik3[][] = [];
+  const p = new PembacaKonturDxf((g) => garis.push(g));
+  const baris = teks.split(/\r?\n/);
+  for (let i = 0; i + 1 < baris.length; i += 2) p.pasangan(baris[i], baris[i + 1]);
+  p.selesai();
+  return { garis, dibuang: p.dibuang };
+}
+
+/**
+ * Baca DXF dari berkas sebagai aliran, baris demi baris. Tiap garis kontur
+ * langsung diserahkan ke `keluar`; memorinya tidak bergantung ukuran berkas.
+ */
+export async function bacaKonturDxfBerkas(
+  jalur: string,
+  keluar: (garis: Titik3[]) => void
+): Promise<{ jumlah: number; dibuang: number }> {
+  const { createReadStream } = await import("node:fs");
+  const { createInterface } = await import("node:readline");
+  const p = new PembacaKonturDxf(keluar);
+  const rl = createInterface({ input: createReadStream(jalur, { encoding: "latin1" }), crlfDelay: Infinity });
+  let kode: string | null = null;
+  let pertama = true;
+  for await (const b of rl) {
+    if (pertama) {
+      pertama = false;
+      if (b.startsWith("AutoCAD Binary DXF")) {
+        rl.close();
+        throw new Error(PESAN_BINER);
+      }
+    }
+    if (kode === null) kode = b;
+    else {
+      p.pasangan(kode, b);
+      kode = null;
+    }
+  }
+  p.selesai();
+  return { jumlah: p.jumlah, dibuang: p.dibuang };
 }
 
 export interface Kotak {
@@ -145,38 +223,45 @@ export interface HasilDem {
   iterasi: number;
 }
 
+export type OpsiDem = { jangkauan?: number; tepi?: number; iterasi?: number };
+
 /**
- * Rasterkan kontur ke grid yang menutupi `kotak` (HARUS sama dengan kotak
- * ortofotonya), lalu relaksasi Laplace. Galat bila tidak ada kontur di dalam
- * kotak — biasanya DXF-nya bukan untuk lokasi itu, atau sistem koordinatnya
- * lain.
+ * Grid DEM yang diisi garis demi garis (tambah), lalu diselesaikan dengan
+ * penutupan morfologis dan relaksasi Laplace (selesaikan). `kotak` HARUS sama
+ * dengan kotak ortofotonya.
  */
-export function konturKeDem(
-  garis: readonly Titik3[][],
-  kotak: Kotak,
-  opsi: { lebar?: number; jangkauan?: number; tepi?: number; iterasi?: number } = {}
-): HasilDem {
-  const W = opsi.lebar ?? 800;
-  const jangkauan = opsi.jangkauan ?? 250;
-  const tepi = opsi.tepi ?? 15;
-  const iterasiMaks = opsi.iterasi ?? 3000;
-  const { minE, minN, maxE, maxN } = kotak;
-  const H = Math.max(2, Math.round((W * (maxN - minN)) / (maxE - minE)));
-  const selE = (maxE - minE) / W;
-  const selN = (maxN - minN) / H;
-  const n = W * H;
+export class RasterKontur {
+  readonly lebar: number;
+  readonly tinggi: number;
+  private readonly selE: number;
+  private readonly selN: number;
+  private readonly Z: Float64Array;
+  private readonly tetap: Uint8Array;
 
-  let Z: Float64Array<ArrayBufferLike> = new Float64Array(n);
-  const tetap = new Uint8Array(n);
+  constructor(
+    private readonly kotak: Kotak,
+    lebar = 800
+  ) {
+    this.lebar = lebar;
+    this.tinggi = Math.max(2, Math.round((lebar * (kotak.maxN - kotak.minN)) / (kotak.maxE - kotak.minE)));
+    this.selE = (kotak.maxE - kotak.minE) / this.lebar;
+    this.selN = (kotak.maxN - kotak.minN) / this.tinggi;
+    this.Z = new Float64Array(this.lebar * this.tinggi);
+    this.tetap = new Uint8Array(this.lebar * this.tinggi);
+  }
 
-  // Rasterisasi: tiap ruas dicuplik lebih rapat daripada satu sel.
-  for (const p of garis) {
+  /** Rasterkan satu garis: tiap ruas dicuplik lebih rapat daripada satu sel. */
+  tambah(p: readonly Titik3[]): void {
+    const { minE, minN, maxE, maxN } = this.kotak;
+    const { lebar: W, tinggi: H, selE, selN, Z, tetap } = this;
     for (let i = 0; i + 1 < p.length; i++) {
       const [x0, y0, z0] = p[i];
       const [x1, y1, z1] = p[i + 1];
+      // Ruas yang seluruhnya di luar kotak dilewati tanpa dicuplik.
+      if ((x0 < minE && x1 < minE) || (x0 > maxE && x1 > maxE) || (y0 < minN && y1 < minN) || (y0 > maxN && y1 > maxN)) continue;
       const k = Math.floor(Math.max(Math.abs(x1 - x0) / selE, Math.abs(y1 - y0) / selN) * 2) + 2;
       for (let j = 0; j < k; j++) {
-        const t = k === 1 ? 0 : j / (k - 1);
+        const t = j / (k - 1);
         const x = x0 + (x1 - x0) * t;
         const y = y0 + (y1 - y0) * t;
         if (x < minE || x > maxE || y < minN || y > maxN) continue;
@@ -188,6 +273,39 @@ export function konturKeDem(
       }
     }
   }
+
+  selesaikan(opsi: OpsiDem = {}): HasilDem {
+    return selesaikanDem(this.Z, this.tetap, this.lebar, this.tinggi, this.selE, this.selN, opsi);
+  }
+}
+
+/**
+ * Rasterkan kontur ke grid yang menutupi `kotak` (HARUS sama dengan kotak
+ * ortofotonya), lalu relaksasi Laplace. Galat bila tidak ada kontur di dalam
+ * kotak — biasanya DXF-nya bukan untuk lokasi itu, atau sistem koordinatnya
+ * lain.
+ */
+export function konturKeDem(garis: readonly Titik3[][], kotak: Kotak, opsi: OpsiDem & { lebar?: number } = {}): HasilDem {
+  const r = new RasterKontur(kotak, opsi.lebar ?? 800);
+  for (const g of garis) r.tambah(g);
+  return r.selesaikan(opsi);
+}
+
+function selesaikanDem(
+  Zawal: Float64Array,
+  tetap: Uint8Array,
+  W: number,
+  H: number,
+  selE: number,
+  selN: number,
+  opsi: OpsiDem
+): HasilDem {
+  const jangkauan = opsi.jangkauan ?? 250;
+  const tepi = opsi.tepi ?? 15;
+  const iterasiMaks = opsi.iterasi ?? 3000;
+  const n = W * H;
+  let Z: Float64Array<ArrayBufferLike> = Zawal;
+
   let jumlahTetap = 0;
   let jumlahZ = 0;
   for (let s = 0; s < n; s++) if (tetap[s]) { jumlahTetap++; jumlahZ += Z[s]; }

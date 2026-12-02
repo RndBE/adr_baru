@@ -40,7 +40,7 @@ import {
   uraiKeluaranEcw,
   urlBerkas,
 } from "@/lib/aturan-peta-3d";
-import { bacaKonturDxf, bacaPngAbuAlfa, konturKeDem, pngAbuAlfa } from "@/lib/kontur-dem";
+import { RasterKontur, bacaKonturDxfBerkas, bacaPngAbuAlfa, pngAbuAlfa } from "@/lib/kontur-dem";
 
 export function direktoriPeta(): string {
   return process.env.PETA_3D_DIR?.trim() || path.resolve(process.cwd(), "..", "..", "adr-data", "peta-3d");
@@ -227,12 +227,15 @@ async function olah(
     await fs.writeFile(path.join(dir, nama), pngAbuAlfa(lebar, tinggi, abu, alfa));
     return urlBerkas(nama);
   };
-  const dariDxf = async (teks: string) => {
-    const { garis, dibuang } = bacaKonturDxf(teks);
-    if (garis.length === 0) throw new Error("DXF tidak memuat garis kontur bertinggi (POLYLINE/LWPOLYLINE)");
-    const h = konturKeDem(garis, ortofoto.kotak, { lebar: LEBAR_DEM });
+  // DXF dibaca sebagai aliran dan tiap garis langsung dirasterkan: berkas
+  // kontur survei bisa ratusan MB (Kontur.dxf BPP 1-4: 511,6 MB).
+  const dariDxf = async (jalurDxf: string) => {
+    const raster = new RasterKontur(ortofoto.kotak, LEBAR_DEM);
+    const { jumlah, dibuang } = await bacaKonturDxfBerkas(jalurDxf, (g) => raster.tambah(g));
+    if (jumlah === 0) throw new Error("DXF tidak memuat garis kontur bertinggi (POLYLINE/LWPOLYLINE)");
+    const h = raster.selesaikan();
     laporan.kontur = {
-      garis: garis.length,
+      garis: jumlah,
       dibuang,
       persenBerdata: Number(h.persenBerdata.toFixed(1)),
       rentang: `${h.minZ.toFixed(2)} – ${h.maxZ.toFixed(2)} m`,
@@ -243,19 +246,19 @@ async function olah(
   };
 
   if (o.kontur) {
-    const teks = await fs.readFile(jalurUnggahan(o.kontur.token, "kontur"), "utf8");
-    dem = await dariDxf(teks);
+    const sumberDxf = jalurUnggahan(o.kontur.token, "kontur");
+    dem = await dariDxf(sumberDxf);
     // Kontur aslinya disimpan: kalau nanti hanya ortofoto yang diganti, DEM
     // dihitung ulang darinya untuk kotak baru, bukan dipindah-grid.
-    await fs.writeFile(path.join(dir, namaBerkas(o.site, id, "kontur.dxf")), teks);
+    await fs.copyFile(sumberDxf, path.join(dir, namaBerkas(o.site, id, "kontur.dxf")));
   } else if (terpasang?.basemap_dem_url && terpasang.basemap_dem_min_z !== null && terpasang.basemap_dem_max_z !== null) {
     if (!o.ortofoto) {
       dem = { url: terpasang.basemap_dem_url, minZ: terpasang.basemap_dem_min_z, maxZ: terpasang.basemap_dem_max_z };
     } else {
       const dxfLama = path.join(dir, namaBerkas(o.site, terpasang.id, "kontur.dxf"));
-      const teks = await fs.readFile(dxfLama, "utf8").catch(() => null);
-      if (teks) {
-        dem = await dariDxf(teks);
+      const adaDxfLama = await fs.stat(dxfLama).then(() => true).catch(() => false);
+      if (adaDxfLama) {
+        dem = await dariDxf(dxfLama);
         laporan.reliefDari = "kontur versi terpasang, dihitung ulang untuk kotak baru";
       } else {
         const jalur = jalurDariUrl(terpasang.basemap_dem_url);

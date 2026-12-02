@@ -3,7 +3,18 @@
  */
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
-import { bacaKonturDxf, bacaPngAbuAlfa, konturKeDem, pngAbuAlfa, type Titik3 } from "@/lib/kontur-dem";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  RasterKontur,
+  bacaKonturDxf,
+  bacaKonturDxfBerkas,
+  bacaPngAbuAlfa,
+  konturKeDem,
+  pngAbuAlfa,
+  type Titik3,
+} from "@/lib/kontur-dem";
 
 const dxf = (...baris: Array<string | number>) => baris.join("\n") + "\n";
 
@@ -35,7 +46,26 @@ assert.deepEqual(baca.garis, [
   [[5, 6, 14], [7, 8, 14]],
   [[9, 10, 16], [11, 12, 16], [13, 14, 16]],
 ]);
-assert.equal(baca.dibuang, 1, "garis bertinggi 0 dibuang");
+assert.equal(baca.dibuang, 1, "garis bertinggi 0 dibuang (kontur lain jauh dari 0 m)");
+// Garis 0 m dipakai bila kontur lain menyentuh sekitar 0 m (BPP 1-4: -0,2 ... 43,6 m).
+const dekatNol = dxf(
+  0, "SECTION", 2, "ENTITIES",
+  0, "POLYLINE", 8, "Minor", 66, 1, 10, 0, 20, 0, 30, -0.2,
+  0, "VERTEX", 10, 1, 20, 1, 30, -0.2,
+  0, "VERTEX", 10, 2, 20, 1, 30, -0.2,
+  0, "SEQEND",
+  0, "POLYLINE", 8, "Major", 66, 1, 10, 0, 20, 0, 30, 0,
+  0, "VERTEX", 10, 1, 20, 2, 30, 0,
+  0, "VERTEX", 10, 2, 20, 2, 30, 0,
+  0, "SEQEND",
+  0, "TEXT", 8, "FEATURE_LABEL", 10, 1, 20, 1, 30, 0, 1, "0.0",
+  0, "ENDSEC", 0, "EOF"
+);
+const nol = bacaKonturDxf(dekatNol);
+assert.equal(nol.garis.length, 2, "kontur 0 m dipakai karena ada kontur -0,2 m");
+assert.deepEqual(nol.garis[1], [[1, 2, 0], [2, 2, 0]]);
+assert.equal(nol.dibuang, 0);
+
 assert.equal(bacaKonturDxf(contoh.replace(/\n/g, "\r\n")).garis.length, 3, "CRLF");
 assert.throws(() => bacaKonturDxf("AutoCAD Binary DXF\r\n\x1a\x00"), /biner/);
 
@@ -89,4 +119,27 @@ const balikBesar = bacaPngAbuAlfa(pngAbuAlfa(besar.lebar, besar.tinggi, besar.ab
 assert.deepEqual(balikBesar.abu, besar.abu);
 assert.throws(() => bacaPngAbuAlfa(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9])), /Bukan berkas PNG/);
 
-console.log("kontur-dem: semua lolos");
+// ── bacaKonturDxfBerkas + RasterKontur: aliran = teks ───────────────────────
+async function ujiAliran() {
+  const dir = mkdtempSync(join(tmpdir(), "kontur-"));
+  try {
+    const jalur = join(dir, "kontur.dxf");
+    writeFileSync(jalur, contoh.replace(/\n/g, "\r\n"));
+    const garis: Titik3[][] = [];
+    const h = await bacaKonturDxfBerkas(jalur, (g) => garis.push(g));
+    assert.deepEqual(garis, baca.garis, "aliran berkas = baca teks");
+    assert.deepEqual(h, { jumlah: 3, dibuang: 1 });
+    const bin = join(dir, "biner.dxf");
+    writeFileSync(bin, "AutoCAD Binary DXF\r\n\x1a\x00");
+    await assert.rejects(() => bacaKonturDxfBerkas(bin, () => undefined), /biner/);
+
+    const r = new RasterKontur(kotak, 100);
+    for (const g of bukit) r.tambah(g);
+    const bertahap = r.selesaikan({ jangkauan: 20, tepi: 2 });
+    assert.deepEqual(bertahap.abu, dem.abu, "raster bertahap = konturKeDem");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+ujiAliran().then(() => console.log("kontur-dem: semua lolos"));

@@ -6,7 +6,8 @@
 /** Ukuran satu potongan unggahan. Di bawah batas badan permintaan proxy Next (10 MB). */
 export const UKURAN_POTONGAN = 4 * 1024 * 1024;
 export const MAKS_ORTOFOTO = 2 * 1024 * 1024 * 1024;
-export const MAKS_KONTUR = 300 * 1024 * 1024;
+/** Kontur.dxf BPP 1-4 (28 Nov 2026) saja sudah 511,6 MB. */
+export const MAKS_KONTUR = 1024 * 1024 * 1024;
 /** Lebar ortofoto hasil olahan, piksel — sama dengan aset BPP 1-4 yang dibuat tangan. */
 export const LEBAR_ORTOFOTO = 2000;
 /** Lebar grid DEM, sel — sama dengan tools/dxf/kontur-ke-dem.py. */
