@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, RotateCcw, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, FolderOpen, Loader2, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSites } from "@/hooks/use-sites";
 import {
   MAKS_KONTUR,
   MAKS_ORTOFOTO,
   UKURAN_POTONGAN,
+  ekstensiSah,
   type JenisUnggahan,
   type PrismaTitik,
   type VersiPeta3d,
@@ -216,6 +217,141 @@ function Pratinjau({ v, prisma }: { v: VersiPeta3d; prisma: PrismaTitik[] }) {
   );
 }
 
+// ─── Kotak pilih berkas ─────────────────────────────────────────────────────
+
+/**
+ * Satu kotak unggahan (diminta 2 Des 2026: berkas yang dipilih harus terlihat,
+ * dan harus ada tombol pilih yang jelas sebelum "Unggah dan olah"). Berkas bisa
+ * dipilih lewat tombol atau ditarik ke kotak. Di bawahnya: berkas yang sedang
+ * terpasang untuk site ini.
+ */
+function KotakBerkas({
+  jenis,
+  label,
+  keterangan,
+  berkas,
+  ubah,
+  progres,
+  sibuk,
+  terpasang,
+}: {
+  jenis: JenisUnggahan;
+  label: string;
+  keterangan: string;
+  berkas: File | null;
+  ubah: (f: File | null) => void;
+  progres: number | undefined;
+  sibuk: boolean;
+  terpasang: string | null;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [tarik, setTarik] = useState(false);
+  const ekstensi = jenis === "ortofoto" ? ".ecw" : ".dxf";
+  const salah = berkas !== null && !ekstensiSah(jenis, berkas.name);
+  const pilih = () => {
+    if (!sibuk) ref.current?.click();
+  };
+  const hapus = () => {
+    ubah(null);
+    if (ref.current) ref.current.value = "";
+  };
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!sibuk) setTarik(true);
+      }}
+      onDragLeave={() => setTarik(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setTarik(false);
+        const f = e.dataTransfer.files?.[0];
+        if (f && !sibuk) ubah(f);
+      }}
+      className={`flex flex-col rounded-xl border border-dashed px-4 py-3.5 transition-colors ${
+        tarik ? "border-[#303481] bg-[#EEF0FA]" : "border-[#C9CBE0] bg-[#F8F9FC]"
+      }`}
+    >
+      <span className="flex items-center gap-2 text-[13px] font-semibold text-gray-900">
+        <FileUp className="size-4 text-[#303481]" />
+        {label}
+      </span>
+      <span className="mt-1 text-[11.5px] text-gray-500">{keterangan}</span>
+
+      {berkas ? (
+        <div className={`mt-3 rounded-lg border bg-white px-3 py-2.5 ${salah ? "border-red-300" : "border-[#E4E6F2]"}`}>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12.5px] font-semibold text-gray-900" title={berkas.name}>
+                {berkas.name}
+              </p>
+              <p className={`text-[11px] ${salah ? "font-semibold text-red-700" : "text-gray-500"}`}>
+                {fmtUkuran(berkas.size)} ·{" "}
+                {salah
+                  ? `bukan berkas ${ekstensi}`
+                  : progres === undefined
+                    ? "siap diunggah"
+                    : progres >= 1
+                      ? "terunggah"
+                      : `${Math.round(progres * 100)}% terunggah`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={pilih}
+              disabled={sibuk}
+              className="h-8 cursor-pointer rounded-lg border border-[#EAEAEA] bg-white px-3 text-[12px] font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Ganti
+            </button>
+            <button
+              type="button"
+              onClick={hapus}
+              disabled={sibuk}
+              aria-label={`Hapus ${berkas.name}`}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          {progres !== undefined && !salah && (
+            <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[#E4E6F2]">
+              <span className="block h-full bg-[#303481] transition-[width]" style={{ width: `${Math.round(progres * 100)}%` }} />
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={pilih}
+            disabled={sibuk}
+            className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#303481]/40 bg-white px-3.5 text-[12.5px] font-semibold text-[#303481] hover:bg-[#303481]/5 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <FolderOpen className="size-4" />
+            Pilih berkas {ekstensi}
+          </button>
+          <span className="text-[11.5px] text-gray-500">atau tarik berkasnya ke sini</span>
+        </div>
+      )}
+
+      <p className="mt-2.5 text-[11px] text-gray-500">
+        Terpasang sekarang:{" "}
+        <span className="font-medium text-gray-700">{terpasang ?? "belum ada"}</span>
+      </p>
+      <input
+        ref={ref}
+        type="file"
+        accept={ekstensi}
+        className="sr-only"
+        tabIndex={-1}
+        disabled={sibuk}
+        onChange={(e) => ubah(e.target.files?.[0] ?? null)}
+      />
+    </div>
+  );
+}
+
 // ─── Tab ────────────────────────────────────────────────────────────────────
 
 export function TabPeta3d() {
@@ -240,10 +376,9 @@ export function TabPeta3d() {
   const [pesan, setPesan] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [yakin, setYakin] = useState<number | null>(null);
-  const refEcw = useRef<HTMLInputElement>(null);
-  const refDxf = useRef<HTMLInputElement>(null);
 
   const sedangOlah = versi.some((v) => v.status === "proses");
+  const berkasSalah = (ecw !== null && !ekstensiSah("ortofoto", ecw.name)) || (dxf !== null && !ekstensiSah("kontur", dxf.name));
   const bolehUbah = data?.bolehUbah ?? false;
 
   const unggah = useCallback(async () => {
@@ -270,8 +405,6 @@ export function TabPeta3d() {
       setDilihat(j.id);
       setEcw(null);
       setDxf(null);
-      if (refEcw.current) refEcw.current.value = "";
-      if (refDxf.current) refDxf.current.value = "";
       await mutate();
     } catch (e) {
       setGalat(e instanceof Error ? e.message : "Unggah gagal");
@@ -305,29 +438,6 @@ export function TabPeta3d() {
       setSibuk(false);
     }
   };
-
-  const pilihBerkas = (label: string, keterangan: string, berkas: File | null, ubah: (f: File | null) => void, ref: React.RefObject<HTMLInputElement | null>, terima: string, p: number | undefined) => (
-    <label className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-dashed border-[#C9CBE0] bg-[#F8F9FC] px-4 py-3.5 hover:border-[#303481]">
-      <span className="flex items-center gap-2 text-[13px] font-semibold text-gray-900">
-        <FileUp className="size-4 text-[#303481]" />
-        {label}
-      </span>
-      <span className="text-[11.5px] text-gray-500">{berkas ? `${berkas.name} · ${fmtUkuran(berkas.size)}` : keterangan}</span>
-      {p !== undefined && berkas && (
-        <span className="h-1.5 overflow-hidden rounded-full bg-[#E4E6F2]">
-          <span className="block h-full bg-[#303481] transition-[width]" style={{ width: `${Math.round(p * 100)}%` }} />
-        </span>
-      )}
-      <input
-        ref={ref}
-        type="file"
-        accept={terima}
-        className="sr-only"
-        disabled={sibuk}
-        onChange={(e) => ubah(e.target.files?.[0] ?? null)}
-      />
-    </label>
-  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -382,8 +492,26 @@ export function TabPeta3d() {
             </p>
           </div>
           <div className="grid gap-3 px-5 py-4 md:grid-cols-2">
-            {pilihBerkas("Ortofoto (.ecw)", "Ortofoto drone ber-georeferensi UTM, maks 2 GB", ecw, setEcw, refEcw, ".ecw", progres?.ecw)}
-            {pilihBerkas("Kontur (.dxf)", "Garis kontur bertinggi (POLYLINE / LWPOLYLINE), DXF ASCII", dxf, setDxf, refDxf, ".dxf", progres?.dxf)}
+            <KotakBerkas
+              jenis="ortofoto"
+              label="Ortofoto (.ecw)"
+              keterangan="Ortofoto drone ber-georeferensi UTM, maks 2 GB"
+              berkas={ecw}
+              ubah={setEcw}
+              progres={progres && ecw ? progres.ecw : undefined}
+              sibuk={sibuk}
+              terpasang={terpasang?.sumberOrtofoto ?? null}
+            />
+            <KotakBerkas
+              jenis="kontur"
+              label="Kontur (.dxf)"
+              keterangan="Garis kontur bertinggi (POLYLINE / LWPOLYLINE), DXF ASCII, maks 1 GB"
+              berkas={dxf}
+              ubah={setDxf}
+              progres={progres && dxf ? progres.dxf : undefined}
+              sibuk={sibuk}
+              terpasang={terpasang ? (terpasang.sumberKontur ?? (terpasang.demUrl ? "dari versi sebelumnya" : "tidak ada (lantai datar)")) : null}
+            />
           </div>
           <div className="flex items-center justify-end gap-3 border-t border-[#EAEAEA] px-5 py-3">
             {sedangOlah && (
@@ -393,11 +521,13 @@ export function TabPeta3d() {
             )}
             <Button
               onClick={unggah}
-              disabled={sibuk || sedangOlah || (!ecw && !dxf)}
+              disabled={sibuk || sedangOlah || (!ecw && !dxf) || berkasSalah}
               className="flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#303481] px-4 text-sm text-white hover:bg-[#1f2259]"
             >
               {sibuk && progres ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-              {sibuk && progres ? "Mengunggah…" : "Unggah dan olah"}
+              {sibuk && progres
+                ? "Mengunggah…"
+                : `Unggah dan olah${ecw || dxf ? ` (${[ecw, dxf].filter(Boolean).length} berkas)` : ""}`}
             </Button>
           </div>
         </div>
