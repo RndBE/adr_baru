@@ -1,0 +1,28 @@
+# Membangun `ecwbasemap` untuk server aplikasi (server 3: AlmaLinux 9, glibc 2.34).
+#
+# Base image SAMA dengan OS server supaya glibc dan libstdc++-nya cocok (server
+# 3 punya libstdc++ 11.5 dari paket bawaan). Pustaka ECW ditautkan statis, jadi
+# server tidak perlu kompiler maupun SDK.
+#
+#   docker build -f tools/ecw/Dockerfile.server -t ecwbasemap:alma9 tools/ecw
+#   docker run --rm -v "$PWD/out:/out" ecwbasemap:alma9
+#   → out/ecwbasemap, salin ke server (lihat README.md bagian "Unggah dari web")
+FROM almalinux:9
+RUN dnf install -y gcc gcc-c++ make autoconf automake libtool unzip wget patch \
+ && dnf clean all
+WORKDIR /build
+RUN wget -q https://github.com/bogind/libecwj2-3.3/raw/master/libecwj2-3.3-2006-09-06.zip \
+ && unzip -q libecwj2-3.3-2006-09-06.zip \
+ && cd libecwj2-3.3 \
+ && ./configure --prefix=/usr/local \
+ && make -j4 \
+ && make install
+RUN wget -q -O /build/stb_image_write.h https://raw.githubusercontent.com/nothings/stb/master/stb_image_write.h \
+ && sha256sum /build/stb_image_write.h
+COPY ecwbasemap.c /build/ecwbasemap.c
+RUN mkdir -p /hasil \
+ && g++ -O2 -o /hasil/ecwbasemap -I/usr/local/include -I/build -x c++ /build/ecwbasemap.c -x none \
+      /usr/local/lib/libNCSEcw.a /usr/local/lib/libNCSCnet.a /usr/local/lib/libNCSUtil.a \
+      -lpthread \
+ && ldd /hasil/ecwbasemap
+CMD ["sh", "-c", "cp /hasil/ecwbasemap /out/ && ls -la /out/ecwbasemap"]

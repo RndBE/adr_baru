@@ -817,6 +817,37 @@ model VerifikasiPrisma {
   @@map("verifikasi_prisma")
 }
 
+/// Versi peta Visualisasi 3D yang diunggah admin dari Master Data → Peta 3D
+/// (migrasi 038). Yang dipakai penampil tetap t_site.basemap_*; kolom itu diisi
+/// saat sebuah versi dipasang. Lihat src/lib/peta-3d-server.ts.
+model Peta3dVersi {
+  id                 Int       @id @default(autoincrement())
+  site               String    @db.VarChar(50)
+  /// proses | draf | terpasang | arsip | gagal | dibatalkan
+  status             String    @db.VarChar(12)
+  dibuat             DateTime  @db.DateTime(0)
+  dibuat_oleh        String?   @db.VarChar(100)
+  dipasang           DateTime? @db.DateTime(0)
+  dipasang_oleh      String?   @db.VarChar(100)
+  sumber_ortofoto    String?   @db.VarChar(255)
+  sumber_kontur      String?   @db.VarChar(255)
+  basemap_url        String?   @db.VarChar(255)
+  basemap_nodata_url String?   @db.VarChar(255)
+  basemap_min_e      Float?    @db.Double
+  basemap_max_e      Float?    @db.Double
+  basemap_min_n      Float?    @db.Double
+  basemap_max_n      Float?    @db.Double
+  basemap_dem_url    String?   @db.VarChar(255)
+  basemap_dem_min_z  Float?    @db.Double
+  basemap_dem_max_z  Float?    @db.Double
+  /// JSON ringkasan olahan (info ECW, kontur) untuk ditampilkan.
+  laporan            String?   @db.Text
+  galat              String?   @db.VarChar(500)
+
+  @@index([site, id], map: "peta_3d_versi_site_idx")
+  @@map("peta_3d_versi")
+}
+
 /// Acuan baru per prisma sesudah arah bidiknya diperbarui: tembakan yang
 /// sudutnya ditulis ke slot RTS menggantikan R0 untuk prisma itu, di sesi
 /// sesudah sesi tembakannya. Lihat migrasi 025 dan src/lib/aturan-acuan.ts.

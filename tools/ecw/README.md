@@ -99,3 +99,25 @@ WHERE slug = '<slug>';
 Tidak ada kode yang perlu disentuh. Pastikan `utm_zone`/`utm_north` baris itu
 cocok dengan `projection` yang dicetak `info` (mis. `SUTM49` → zone 49,
 `utm_north = 0`).
+
+## Unggah dari web (sejak 2 Desember 2026)
+
+Admin sekarang bisa mengganti ortofoto sendiri lewat **Master Data → Peta 3D**:
+unggah `.ecw`, periksa pratinjaunya, lalu Pasang. Resep manual di atas tidak
+diperlukan lagi untuk pekerjaan biasa.
+
+Di server, langkah `ecwdump` + `magick` digantikan satu biner, `ecwbasemap`
+(`ecwbasemap.c`), yang menulis JPEG, topeng PNG, dan kotak batasnya sekaligus.
+Dibangun SEKALI dengan `Dockerfile.server` — base image AlmaLinux 9, sama
+dengan server 3 (glibc 2.34); pustaka ECW dan libstdc++ ditautkan statis:
+
+```bash
+docker build -f tools/ecw/Dockerfile.server -t ecwbasemap:alma9 tools/ecw
+docker run --rm -v "$PWD/out:/out" ecwbasemap:alma9
+scp out/ecwbasemap server3:/usr/local/bin/ecwbasemap   # chmod 755
+```
+
+Server 3 tidak punya kompiler, jadi pembangunannya di mesin lain (server 4
+punya Docker). Lokasi biner bisa ditimpa dengan `ECW_DEKODER`; folder data
+dengan `PETA_3D_DIR` (bawaan `<cwd>/../../adr-data/peta-3d`, di luar docroot).
+Lihat `asaba-nextjs/src/lib/peta-3d-server.ts`.

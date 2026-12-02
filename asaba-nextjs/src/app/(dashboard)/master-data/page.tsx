@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, Pencil, Trash2, Loader2, MapPin, Users, Radio, Layers, KeyRound, X, Check } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, MapPin, Users, Radio, Layers, KeyRound, X, Check, Map as IkonPeta } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,7 @@ import {
 import { ZONA_BAWAAN_MENIT, ZONA_INDONESIA, kodeZona } from "@/components/monitoring/format";
 import { TabSite } from "@/components/master-data/tab-site";
 import { TabKodeAkses } from "@/components/master-data/tab-kode-akses";
+import { TabPeta3d } from "@/components/master-data/tab-peta-3d";
 
 // Simple toast helper
 const toast = { success: (msg: string) => console.log("✅", msg), error: (msg: string) => alert(msg) };
@@ -35,6 +36,7 @@ const TABS = [
   { key: "user", label: "User", icon: Users },
   { key: "logger", label: "Logger", icon: Radio },
   { key: "kode-akses", label: "Kode Akses", icon: KeyRound },
+  { key: "peta-3d", label: "Peta 3D", icon: IkonPeta },
 ] as const;
 type TabKey = typeof TABS[number]["key"];
 
@@ -66,7 +68,7 @@ function IsiMasterData() {
       {/* Header */}
       <div>
         <h1 className="text-[22px] font-bold text-gray-900">Master Data</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Kelola data Site, Lokasi, User, Logger, dan Kode Akses</p>
+        <p className="text-sm text-gray-500 mt-0.5">Kelola data Site, Lokasi, User, Logger, Kode Akses, dan Peta 3D</p>
       </div>
 
       {/* Tabs */}
@@ -94,6 +96,7 @@ function IsiMasterData() {
         {activeTab === "user" && <TabUser />}
         {activeTab === "logger" && <TabLogger />}
         {activeTab === "kode-akses" && <TabKodeAkses />}
+        {activeTab === "peta-3d" && <TabPeta3d />}
       </div>
     </div>
   );

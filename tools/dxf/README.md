@@ -64,3 +64,12 @@ Untuk BPP 1-4 keenam prisma duduk −0,7 … +1,8 m dari permukaannya, dan RTS
 +9,5 m di atasnya — cocok dengan menara sheltenya (`config_adr.ts_high` = 10).
 Kalau simpangannya puluhan meter, biasanya `--bbox`-nya tidak sama dengan
 kotak ortofoto.
+
+## Unggah dari web (sejak 2 Desember 2026)
+
+Skrip ini sudah dipindah ke TypeScript (`asaba-nextjs/src/lib/kontur-dem.ts`)
+dan dipanggil server saat admin mengunggah `.dxf` di **Master Data → Peta 3D**
+— kotaknya otomatis sama dengan ortofoto yang dipakai, jadi kesalahan `--bbox`
+di atas tidak bisa terjadi lagi. Versi TypeScript juga membaca LWPOLYLINE,
+membuang garis bertinggi 0, dan tidak menempelkan kontur di luar kotak ke tepi
+grid. Skrip Python ini tetap ada untuk pemakaian manual.
