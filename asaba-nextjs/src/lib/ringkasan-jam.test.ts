@@ -7,6 +7,7 @@ import {
   jumlahAlarm,
   rekapAlarmJam,
   susunRingkasanAlarmJam,
+  susunRingkasanTanpaRunning,
   tingkatAwalMundur,
   type BacaanRunning,
   type RunningJam,
@@ -100,11 +101,22 @@ cek("kaki menyebut pulih", baris[baris.length - 1].includes("Pulih = 2 running b
   cek("turun ke waspada", rekapAlarmJam([jalan("22:01", [b("P2", 30)])], ["P2"], new Map<string, StatusLabel>([["P2", "Siaga"]]), [t("P2", "22:01", "Waspada")])[0].peristiwa, [{ jam: "22.01", dari: "Siaga", ke: "Waspada" }]);
 }
 
-// Jam yang tidak ada alarm resmi dan tidak ada pulih: tidak dikirim, walau bacaannya lewat ambang.
+// Jam yang tidak ada alarm resmi dan tidak ada pulih: tetap dikirim (3 Des 2026), ditandai semua aman.
 {
   const r = rekapAlarmJam([jalan("02:01", [b("P1", 40)]), jalan("02:11", [b("P1", 3)])], ["P1"], new Map(), []);
-  cek("tanpa alarm resmi: tidak ada pesan", susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 02:00:00", jumlahRunning: 2, rekap: r, konfirmasiSesi: 3, label }), null);
+  const s = susunRingkasanAlarmJam({ namaSite: "X", jamMulai: "2026-12-01 02:00:00", jumlahRunning: 2, rekap: r, konfirmasiSesi: 3, label }).split("\n");
+  cek("tanpa alarm resmi: tetap dikirim", s[0], "*Ringkasan 02.00–03.00 · X*");
+  cek("tanpa alarm resmi: semua aman", s[1], "1 Des 2026 · 2 running · semua aman");
+  cek("tanpa alarm resmi: baris prisma", s[3], "DF1 (P1)  2 dari 2 running (aman)");
+  cek("ada alarm: tanpa tanda semua aman", baris[1].includes("semua aman"), false);
 }
+
+// Jam tanpa running sama sekali.
+cek(
+  "tanpa running",
+  susunRingkasanTanpaRunning({ namaSite: "Kolam BPP 1-4", jamMulai: "2026-12-02 11:00:00" }),
+  "*Ringkasan 11.00–12.00 · Kolam BPP 1-4*\n2 Des 2026 · 0 running\n\nTidak ada running yang masuk di jam ini. Cek logger dan RTS."
+);
 
 // Naik ke Siaga di tengah jam: rincian per tingkat, tertinggi dulu.
 {

@@ -10,8 +10,11 @@
  * beruntun tidak terpenuhi) dihitung Normal dan tidak ditulis. Status resmi
  * tiap running disusun ulang dari perubahan tingkat yang tercatat
  * (log_peringatan): tingkat di awal jam, lalu tiap perubahan berlaku sejak
- * running yang mencatatnya. Pulih ke Normal ikut dilaporkan. Jam tanpa alarm
- * dan tanpa pulih tidak dikirim.
+ * running yang mencatatnya. Pulih ke Normal ikut dilaporkan.
+ *
+ * Diubah 3 Des 2026: dikirim TIAP jam. Jam tanpa alarm dan tanpa pulih tetap
+ * dikirim dengan tanda "semua aman", dan jam tanpa running sama sekali
+ * dikirim sebagai pemberitahuan tidak ada running (susunRingkasanTanpaRunning).
  */
 import { type StatusLabel, indeksStatus } from "@/lib/ambang";
 
@@ -142,14 +145,32 @@ function rentangJam(jamMulai: string): string {
 
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
 
+/** "1 Des 2026" dari jam mulai "YYYY-MM-DD HH:..". */
+function tanggalJam(jamMulai: string): string {
+  return `${Number(jamMulai.slice(8, 10))} ${BULAN[Number(jamMulai.slice(5, 7)) - 1] ?? ""} ${jamMulai.slice(0, 4)}`;
+}
+
+/**
+ * Pesan jam yang tidak punya running sama sekali (logger mati, RTS tidak
+ * jalan, atau data tidak sampai), supaya grup tahu ringkasan tidak hilang.
+ */
+export function susunRingkasanTanpaRunning(o: { namaSite: string; jamMulai: string }): string {
+  return [
+    `*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`,
+    `${tanggalJam(o.jamMulai)} · 0 running`,
+    "",
+    "Tidak ada running yang masuk di jam ini. Cek logger dan RTS.",
+  ].join("\n");
+}
+
 /**
  * Teks pesan ringkasan: SEMUA prisma, masing-masing dengan status resminya
  * (diminta 1 Des 2026), mis.
  *   DF1 (P1)  6 dari 6 running (aman)
  *   DF2 (P2)  3 waspada dari 6 running · maks 28 mm di jam 19.01–19.21, 19.31 pulih (aman)
  *   DF3 (P3)  3 waspada, 2 siaga dari 6 running · maks 70 mm di jam 19.01–19.41, naik level siaga di jam 19.31 (siaga)
- * Null bila jam itu tidak ada prisma yang berstatus alarm resmi dan tidak ada
- * yang pulih — jam itu tidak dikirim.
+ * Jam tanpa alarm resmi dan tanpa pulih tetap disusun; baris keduanya diberi
+ * "semua aman".
  */
 export function susunRingkasanAlarmJam(o: {
   namaSite: string;
@@ -163,14 +184,16 @@ export function susunRingkasanAlarmJam(o: {
   konfirmasiPulihSesi?: number;
   /** Label tampilan prisma, mis. "DF5 (P4)". */
   label: (idPrisma: string) => string;
-}): string | null {
-  if (!o.rekap.some((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0)) return null;
-
-  const tgl = `${Number(o.jamMulai.slice(8, 10))} ${BULAN[Number(o.jamMulai.slice(5, 7)) - 1] ?? ""} ${o.jamMulai.slice(0, 4)}`;
+}): string {
+  const adaAlarm = o.rekap.some((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0);
   const lebar = Math.max(...o.rekap.map((r) => o.label(r.idPrisma).length));
   const mm = (v: number | null) => (v === null ? "—" : `${Math.round(v)} mm`);
 
-  const baris: string[] = [`*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`, `${tgl} · ${o.jumlahRunning} running`, ""];
+  const baris: string[] = [
+    `*Ringkasan ${rentangJam(o.jamMulai)} · ${o.namaSite}*`,
+    `${tanggalJam(o.jamMulai)} · ${o.jumlahRunning} running${adaAlarm ? "" : " · semua aman"}`,
+    "",
+  ];
   for (const r of o.rekap) {
     const nama = o.label(r.idPrisma).padEnd(lebar);
     if (r.dinilai === 0) {

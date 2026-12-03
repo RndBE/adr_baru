@@ -31,6 +31,7 @@ import {
   jumlahAlarm,
   rekapAlarmJam,
   susunRingkasanAlarmJam,
+  susunRingkasanTanpaRunning,
   tingkatAwalMundur,
 } from "@/lib/ringkasan-jam";
 import { bacaNonaktif } from "@/lib/prisma-nonaktif";
@@ -235,22 +236,27 @@ export async function ringkasSatuSite(site: string, jamMulai: string, jamAkhir: 
   const { cfg, urutan, nama } = data;
   if (urutan.length === 0) return kosong();
   const running = data.running;
-  if (running.length === 0) return kosong();
 
-  // Semua prisma ditulis; yang nonaktif sepanjang jam disebut "nonaktif".
-  const { awal, transisi } = await bacaTingkatResmi(site, jamMulai, jamAkhir);
-  const rekap = rekapAlarmJam(running, urutan, awal, transisi);
-  const jumlahPrisma = rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0).length;
-  const teks = susunRingkasanAlarmJam({
-    namaSite: cfg.nama,
-    jamMulai,
-    jumlahRunning: running.length,
-    rekap,
-    konfirmasiSesi: cfg.konfirmasiSesi,
-    konfirmasiPulihSesi: cfg.konfirmasiPulihSesi,
-    label: (id) => labelPrisma(id, nama.get(id)),
-  });
-  if (!teks) return { site, jam: jamMulai, hasil: "tidak-perlu", jumlahRunning: running.length, jumlahPrisma };
+  // Dikirim tiap jam (3 Des 2026), termasuk jam tanpa running dan jam yang semua aman.
+  let teks: string;
+  let jumlahPrisma = 0;
+  if (running.length === 0) {
+    teks = susunRingkasanTanpaRunning({ namaSite: cfg.nama, jamMulai });
+  } else {
+    // Semua prisma ditulis; yang nonaktif sepanjang jam disebut "nonaktif".
+    const { awal, transisi } = await bacaTingkatResmi(site, jamMulai, jamAkhir);
+    const rekap = rekapAlarmJam(running, urutan, awal, transisi);
+    jumlahPrisma = rekap.filter((r) => jumlahAlarm(r) > 0 || r.pulih.length > 0).length;
+    teks = susunRingkasanAlarmJam({
+      namaSite: cfg.nama,
+      jamMulai,
+      jumlahRunning: running.length,
+      rekap,
+      konfirmasiSesi: cfg.konfirmasiSesi,
+      konfirmasiPulihSesi: cfg.konfirmasiPulihSesi,
+      label: (id) => labelPrisma(id, nama.get(id)),
+    });
+  }
 
   const kirim = await kirimTeksWhatsapp(site, teks, "geotek", { cadanganEws: false });
   return kirim.ok
