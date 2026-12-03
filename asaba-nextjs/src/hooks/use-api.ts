@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { hitungStatusRts } from "@/lib/status-rts";
 import type { IntervalGabungan } from "@/lib/interval-gabungan";
+import type { HasilBaterai } from "@/lib/baterai-gabungan";
 import type { StatusLabel } from "@/lib/ambang";
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
@@ -327,6 +328,31 @@ export function useRtsConnectionStatus(idLoggerDiminta?: string | null) {
  * `dari`/`sampai` adalah jam dinding WIB berbentuk "YYYY-MM-DD HH:MM:SS" —
  * sama dengan yang tersimpan di `rts.waktu`, tanpa konversi zona.
  */
+/** Baterai logger + daya RTS untuk tab Baterai di Analisa Gabungan. */
+export function useBateraiGabungan(
+  site: string | null,
+  dari: string,
+  sampai: string,
+  interval: IntervalGabungan = "auto"
+) {
+  const url =
+    site && dari && sampai
+      ? `/api/analisa-gabungan/baterai?site=${encodeURIComponent(site)}&dari=${encodeURIComponent(
+          dari
+        )}&sampai=${encodeURIComponent(sampai)}&interval=${interval}`
+      : null;
+  const { data, error, isLoading } = useSWR(url, fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 30000,
+    keepPreviousData: true,
+  });
+  return {
+    hasil: (data?.data ?? null) as HasilBaterai | null,
+    isLoading,
+    isError: !!error || data?.success === false,
+  };
+}
+
 export function useAnalisaGabungan(
   site: string | null,
   dari: string,

@@ -5,10 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fontDisplay } from "@/lib/fonts";
-import { useAnalisaGabungan, useLogKontrol } from "@/hooks/use-api";
+import { useAnalisaGabungan, useBateraiGabungan, useLogKontrol } from "@/hooks/use-api";
 import { useSites } from "@/hooks/use-sites";
 import { Chip, Eyebrow, Panel, PanelHeader } from "@/components/monitoring/panel";
 import { AnalisaGabungan } from "@/components/monitoring/analisa-gabungan";
+import { BateraiGabungan } from "@/components/monitoring/baterai-gabungan";
 import {
   RentangWaktu,
   fmtTanggalPendek,
@@ -47,6 +48,16 @@ import {
 /** Rentang bawaan: satu hari penuh. */
 const JAM_AWAL = "00:00";
 const JAM_AKHIR = "23:59";
+
+/**
+ * Yang digambar halaman: pergeseran prisma, atau baterai logger (diminta 3 Des
+ * 2026). Keduanya memakai site, rentang, dan interval yang sama.
+ */
+const TAMPILAN = [
+  { id: "pergeseran", label: "Pergeseran", judul: "Pergeseran prisma terhadap acuan" },
+  { id: "baterai", label: "Baterai", judul: "Tegangan baterai logger dan daya RTS" },
+] as const;
+type Tampilan = (typeof TAMPILAN)[number]["id"];
 
 function tanggalDari(w: unknown): Date | null {
   const ms = keMs(w);
@@ -101,6 +112,10 @@ function AnalisaGabunganContent() {
   //
   // Bawaannya "auto" — perilaku yang sama dengan sebelum pilihan ini ada.
   const [interval, pilihInterval] = useState<IntervalGabungan>("auto");
+  const [tampilan, setTampilan] = useState<Tampilan>(
+    searchParams.get("tampilan") === "baterai" ? "baterai" : "pergeseran"
+  );
+  const baterai = tampilan === "baterai";
 
   // Begitu tanggal sesi terakhir diketahui, rentang BAWAAN digeser ke sana.
   // Rentang yang sudah disetel operator tidak diganggu.
@@ -124,15 +139,17 @@ function AnalisaGabunganContent() {
   const dariStr = stempelDb(rentang.dari, rentang.jamDari, "awal");
   const sampaiStr = stempelDb(rentang.sampai, rentang.jamSampai, "akhir");
 
+  // Hanya tampilan yang terlihat yang dimuat; yang lain tetap di cache SWR.
   const { hasil, isLoading, isError } = useAnalisaGabungan(
-    site || null,
+    !baterai && site ? site : null,
     dariStr,
     sampaiStr,
     interval
   );
   // Yang BERLAKU, bukan yang diminta — "auto" baru jadi salah satu dari tiga di
   // server, dan layar harus menyebut hasilnya, bukan pertanyaannya.
-  const rapat: IntervalRapat = hasil?.interval ?? "mentah";
+  const bat = useBateraiGabungan(baterai && site ? site : null, dariStr, sampaiStr, interval);
+  const rapat: IntervalRapat = (baterai ? bat.hasil?.interval : hasil?.interval) ?? "mentah";
 
   const siteAktif = bySlug(site);
   const ambang = useMemo(() => ambangDariSite(siteAktif), [siteAktif]);
@@ -148,6 +165,14 @@ function AnalisaGabunganContent() {
     q.set("site", slug);
     // replace, bukan push — mengganti site bukan langkah navigasi yang perlu
     // bisa ditekan Back berkali-kali.
+    router.replace(`/analisa-gabungan?${q}`, { scroll: false });
+  };
+
+  const gantiTampilan = (id: Tampilan) => {
+    setTampilan(id);
+    const q = new URLSearchParams(searchParams.toString());
+    if (id === "baterai") q.set("tampilan", id);
+    else q.delete("tampilan");
     router.replace(`/analisa-gabungan?${q}`, { scroll: false });
   };
 
@@ -198,6 +223,30 @@ function AnalisaGabunganContent() {
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
+            <div
+              role="tablist"
+              aria-label="Yang ditampilkan"
+              className="inline-flex gap-1 rounded-[10px] bg-(--paper) p-1 ring-1 ring-(--line)"
+            >
+              {TAMPILAN.map(({ id, label, judul }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tampilan === id}
+                  title={judul}
+                  onClick={() => gantiTampilan(id)}
+                  className={cn(
+                    "inline-flex h-8 cursor-pointer items-center rounded-[7px] px-3 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40",
+                    tampilan === id
+                      ? "bg-white text-(--ink) shadow-sm"
+                      : "text-(--ink-3) hover:text-(--ink-2)"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div
               role="tablist"
               aria-label="Interval pembacaan"
@@ -254,6 +303,30 @@ function AnalisaGabunganContent() {
           </div>
         )}
 
+        {baterai ? (
+          <Panel className="rise-in min-w-0">
+            <PanelHeader title="Baterai logger">
+              <Chip>{siteAktif?.nama ?? (site ? site.toUpperCase() : "—")}</Chip>
+              <Chip mono>{rentangTeks}</Chip>
+              <Chip>{KETERANGAN_RAPAT[rapat]}</Chip>
+              {bat.hasil?.idLogger && <span>logger {bat.hasil.idLogger}</span>}
+              {bat.hasil?.terpotong && (
+                <span className="text-amber-700">
+                  data dipotong di batas baris — persempit rentangnya
+                </span>
+              )}
+            </PanelHeader>
+            {bat.isError && (
+              <div className="mx-5 mb-3 flex items-start gap-2.5 rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] text-red-800">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />
+                <p>Data baterai rentang ini tidak bisa dimuat. Periksa koneksi, atau persempit rentangnya.</p>
+              </div>
+            )}
+            <div className="border-t border-(--line)">
+              <BateraiGabungan hasil={bat.hasil} loading={bat.isLoading} kosong={!site} interval={rapat} />
+            </div>
+          </Panel>
+        ) : (
         <Panel className="rise-in min-w-0">
           <PanelHeader title="Analisa gabungan">
             <Chip>{siteAktif?.nama ?? (site ? site.toUpperCase() : "—")}</Chip>
@@ -301,6 +374,7 @@ function AnalisaGabunganContent() {
             />
           </div>
         </Panel>
+        )}
 
         {sitesLoading && sites.length === 0 && (
           <p className="text-[12.5px] text-(--ink-3)">Memuat daftar site…</p>

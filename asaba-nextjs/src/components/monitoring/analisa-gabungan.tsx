@@ -290,7 +290,7 @@ const TH =
 const TD_ANGKA =
   "border-b border-(--line) px-3 py-2.5 text-right font-mono text-[12.5px] tabular-nums text-(--ink)";
 
-function Angka({
+export function Angka({
   label,
   nilai,
   satuan,
