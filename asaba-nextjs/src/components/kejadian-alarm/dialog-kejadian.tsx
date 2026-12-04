@@ -19,6 +19,7 @@ import {
   JEDA_PENGINGAT_MS,
   PENYEBAB_PALSU,
   fmtWaktuPendek,
+  jumlahPrismaTerverifikasi,
   type HasilEws,
   type HasilLapangan,
   type KejadianRingkas,
@@ -409,7 +410,7 @@ export function DialogVerifikasi({
 
   const disimpan = daftar.filter((p) => berubah(p, pilihan[p.idPrisma]));
   const kurangPenyebab = disimpan.filter((p) => pilihan[p.idPrisma]?.hasil === "palsu" && !pilihan[p.idPrisma]?.penyebab);
-  const sudah = daftar.filter((p) => p.verifikasi !== null).length;
+  const sudah = jumlahPrismaTerverifikasi(k.hasil, daftar);
 
   // Pergeseran yang benar membuat arah bidik tersimpan meleset dari prisma.
   // Ditawarkan bila ada prisma yang dipilih Benar dan arahnya belum

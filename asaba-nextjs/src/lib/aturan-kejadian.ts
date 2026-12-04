@@ -374,6 +374,22 @@ export interface VerifikasiPrismaRingkas {
   waktu: string;
 }
 
+/**
+ * Berapa prisma kejadian yang sudah diverifikasi. Kejadian yang diverifikasi
+ * sebelum verifikasi per prisma ada (2 Des 2026 09:32) tidak punya baris per
+ * prisma: hasil tunggalnya dulu berlaku untuk semua prisma, jadi semuanya
+ * dihitung terverifikasi. Alarm yang menyala lagi mengosongkan `hasil`, jadi
+ * kejadian lama yang harus dicek ulang kembali ke 0.
+ */
+export function jumlahPrismaTerverifikasi(
+  hasil: HasilLapangan | null,
+  daftar: readonly { verifikasi: unknown }[]
+): number {
+  const perPrisma = daftar.filter((p) => p.verifikasi !== null).length;
+  if (perPrisma > 0) return perPrisma;
+  return hasil ? daftar.length : 0;
+}
+
 /** Satu pembaruan arah bidik yang tercatat untuk sebuah kejadian. */
 export interface ArahDiperbarui {
   idPrisma: string;

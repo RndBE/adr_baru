@@ -12,6 +12,7 @@ import { LencanaTingkat } from "@/components/kejadian-alarm/dialog-kejadian";
 import { DialogUjiEws } from "@/components/kejadian-alarm/dialog-uji-ews";
 import {
   fmtWaktuPendek,
+  jumlahPrismaTerverifikasi,
   statusKejadian,
   waktuWib,
   type KejadianRingkas,
@@ -329,7 +330,7 @@ function IsiRiwayat() {
                     </span>
                     {(k.prisma?.length ?? 0) > 1 && (
                       <span className="mt-1 block text-xs text-(--ink-3)">
-                        {k.prisma!.filter((p) => p.verifikasi).length}/{k.prisma!.length} prisma terverifikasi
+                        {jumlahPrismaTerverifikasi(k.hasil, k.prisma!)}/{k.prisma!.length} prisma terverifikasi
                       </span>
                     )}
                   </td>

@@ -10,6 +10,7 @@ import {
   naikSesudahKonfirmasi,
   tingkatTercakup,
   kejadianUntukModal,
+  jumlahPrismaTerverifikasi,
   langkahKejadian,
   perluKonfirmasi,
   prismaPuncak,
@@ -313,5 +314,19 @@ assert.match(
   /P1 naik ke Awas, P2 bergeser lagi./,
   "naik dan bergeser digabung"
 );
+
+// Hitungan "x/N prisma terverifikasi". Kejadian #21 kolam_bpp (1 Des 00:01)
+// diverifikasi BENAR 2 Des 09:05 dengan dialog lama, sebelum verifikasi per
+// prisma ada: tidak punya baris per prisma, tapi tujuh prismanya sudah dicek.
+{
+  const tujuh = Array.from({ length: 7 }, () => ({ verifikasi: null }));
+  assert.equal(jumlahPrismaTerverifikasi("benar", tujuh), 7, "kejadian lama: hasil tunggal berlaku untuk semua");
+  assert.equal(jumlahPrismaTerverifikasi("palsu", tujuh), 7, "kejadian lama palsu juga penuh");
+  assert.equal(jumlahPrismaTerverifikasi(null, tujuh), 0, "belum diverifikasi");
+  const sebagian = tujuh.map((p, i) => (i < 3 ? { verifikasi: { hasil: "benar" } } : p));
+  assert.equal(jumlahPrismaTerverifikasi(null, sebagian), 3, "per prisma sebagian");
+  assert.equal(jumlahPrismaTerverifikasi("benar", sebagian), 3, "baris per prisma menang atas ringkasan");
+  assert.equal(jumlahPrismaTerverifikasi("benar", []), 0, "tanpa prisma");
+}
 
 console.log("aturan-kejadian.test.ts: semua lolos");
