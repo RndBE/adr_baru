@@ -30,6 +30,7 @@ import {
   type StatusLabel,
 } from "@/lib/ambang";
 import { ambangDenganToleransi } from "@/lib/akurasi-rts";
+import { batasTakWajarMm } from "@/lib/peredam";
 
 /** Vektor pergeseran mendatar rata-rata sekelompok prisma. */
 export interface VektorRata {
@@ -538,11 +539,29 @@ export interface AcuanBaruRentang {
   gantiDiRentang: boolean;
 }
 
+/** Satu bacaan yang terlalu jauh dari acuannya untuk bisa disebut gerakan. */
+export interface BacaanTakWajar {
+  idPrisma: string;
+  nama: string;
+  /** Stempel bacaan, apa adanya dari server. */
+  t: unknown;
+  /** Jaraknya dari acuan yang berlaku, mm. */
+  mm: number;
+}
+
 export interface OlahanRentang {
   ringkas: PrismaRingkas[];
   /** Siap diberikan ke seriGabungan(); `mm` mengikuti basis yang dipilih. */
   seri: Array<{ id: string; nama: string; seri: { t: unknown; mm: number; acuan: number | null }[] }>;
   acuanBaru: AcuanBaruRentang[];
+  /**
+   * Bacaan tak wajar yang dibuang. Dikembalikan, bukan dibuang diam-diam: satu
+   * bacaan hilang berarti ada running yang prismanya tidak terwakili, dan
+   * operator berhak tahu alat sempat menembak ke tempat lain.
+   */
+  takWajar: BacaanTakWajar[];
+  /** Batas yang membuangnya (mm) — supaya layar bisa menyebut angkanya. */
+  batasTakWajarMm: number;
 }
 
 /** Lama antara dua stempel dalam hari; null bila tidak terbaca atau nol. */
@@ -571,6 +590,20 @@ function lamaHari(a: unknown, b: unknown): number | null {
  *   prisma itu sendiri — bukan lama rentang yang diminta, karena prisma yang
  *   baru terbaca di setengah akhir jendela tidak boleh dihitung seolah diam
  *   pada setengah pertamanya.
+ *
+ * BACAAN TAK WAJAR dibuang di sini dengan batas yang sama persis dengan jalur
+ * alarm (`batasTakWajarMm`, 10× ambang Awas dan paling sedikit 1 m). Tanpa itu
+ * halaman ini bercerita lain dari peringatan atas data yang sama: 4 Des 2026
+ * 09:46 BS1 kolam BPP menembak 53,4 m dari acuannya — `evaluasi-siklus.ts`
+ * mencatat "melebihi batas wajar 1,5 m, diperlakukan sebagai tidak terbaca"
+ * dan tingkatnya tetap Normal, sementara grafik menggambarnya sebagai
+ * pergeseran sungguhan. Sumbu Y ikut melar ke 60.000 mm, dan seluruh gerak
+ * nyata site — 0–50 mm, tempat ambang 20 mm berada — rata jadi satu garis di
+ * dasar grafik. Satu salah tembak menghapus seluruh isi layar.
+ *
+ * Yang dibuang tidak lenyap: ikut keluar lewat `takWajar` supaya bisa disebut
+ * di layar, dan prisma itu diperlakukan seperti gagal ditembak pada running
+ * tersebut — garisnya berlubang, bukan melompat.
  */
 export function olahRentang(
   daftar: PrismaRentang[],
@@ -580,11 +613,13 @@ export function olahRentang(
   const ringkas: PrismaRingkas[] = [];
   const seri: OlahanRentang["seri"] = [];
   const acuanBaru: AcuanBaruRentang[] = [];
+  const takWajar: BacaanTakWajar[] = [];
+  const batasTakWajar = batasTakWajarMm(ambang);
 
   for (const p of daftar) {
     const id = String(p.id_prisma);
     const nama = String(p.nama_prisma || p.id_prisma || "—");
-    const titik = (p.titik ?? [])
+    const semuaTitik = (p.titik ?? [])
       .map((t) => ({
         t: t.t,
         dn: parseNum(t.dnMm),
@@ -595,6 +630,18 @@ export function olahRentang(
       .filter((t): t is { t: unknown; dn: number; de: number; dz: number; acuan: number | null } =>
         t.dn !== null && t.de !== null && t.dz !== null
       );
+
+    // Jarak dari acuan yang BERLAKU bagi titik itu — nilainya memang sudah
+    // relatif acuannya (lihat `acuan` di PrismaRentang), jadi mendatar saja,
+    // sama dengan pergeseranMm() yang dipakai alarm. Diuji per bacaan, bukan
+    // sesudah dirata-rata: pada mode per jam satu salah tembak akan menyeret
+    // rata-rata jamnya ikut tak wajar, dan jam itu memang tidak terpakai.
+    const titik = semuaTitik.filter((t) => {
+      const mm = Math.hypot(t.de, t.dn);
+      if (mm <= batasTakWajar) return true;
+      takWajar.push({ idPrisma: id, nama, t: t.t, mm });
+      return false;
+    });
 
     const awal = titik[0];
     const akhir = titik[titik.length - 1];
@@ -724,5 +771,5 @@ export function olahRentang(
     });
   }
 
-  return { ringkas, seri, acuanBaru };
+  return { ringkas, seri, acuanBaru, takWajar, batasTakWajarMm: batasTakWajar };
 }

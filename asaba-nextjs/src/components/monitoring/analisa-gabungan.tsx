@@ -55,6 +55,9 @@ import {
 
 const FONT_MONO = "var(--font-geist-mono), ui-monospace, monospace";
 
+/** Berapa bacaan tak wajar disebut satu per satu sebelum sisanya dihitung saja. */
+const BATAS_SEBUT_TAK_WAJAR = 4;
+
 /**
  * Warna pembeda seri grafik — sengaja TIDAK memakai WARNA_STATUS.
  *
@@ -350,10 +353,13 @@ export function AnalisaGabungan({
   const [basis, setBasis] = useState<BasisGabungan>("akhir");
   /** Garis rata-rata antar-prisma di grafik sepanjang rentang. Bawaan tampil. */
   const [tampilRata, setTampilRata] = useState(true);
-  const { ringkas, seri: seriBasis, acuanBaru } = useMemo(
-    () => olahRentang(prisma, basis, ambang),
-    [prisma, basis, ambang]
-  );
+  const {
+    ringkas,
+    seri: seriBasis,
+    acuanBaru,
+    takWajar,
+    batasTakWajarMm: batasTakWajar,
+  } = useMemo(() => olahRentang(prisma, basis, ambang), [prisma, basis, ambang]);
   const bisa = useMemo(() => ringkas.filter((p) => p.tertembak), [ringkas]);
 
   const [pilih, setPilih] = useState<ReadonlySet<string>>(() => new Set(bisa.map((p) => p.id)));
@@ -954,6 +960,32 @@ export function AnalisaGabungan({
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
                     Garis putus-putus: prisma tidak terbaca {MIN_TERLEWAT_PUTUS} running berturut-turut atau
                     lebih, atau acuannya berganti. Tidak ada bacaan di sepanjang garis itu.
+                  </p>
+                )}
+                {/* Bacaan yang dibuang disebut, tidak dihilangkan diam-diam:
+                    grafik yang berlubang tanpa keterangan terbaca sebagai alat
+                    yang mati, padahal alatnya menembak — ke tempat lain. */}
+                {takWajar.length > 0 && (
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
+                    {takWajar.length} bacaan tidak digambar: jaraknya dari acuan melebihi{" "}
+                    {fmt(batasTakWajar / 1000, 1)} m, jadi itu salah tembak dan bukan gerakan —
+                    peringatan pun memperlakukannya sebagai tidak terbaca.{" "}
+                    <span className="text-(--ink-2)">
+                      {takWajar.slice(0, BATAS_SEBUT_TAK_WAJAR).map((b, i) => {
+                        const ms = keMs(b.t);
+                        return (
+                          <span key={`${b.idPrisma}-${i}`}>
+                            {i > 0 && " · "}
+                            <span className="font-medium">{b.nama.replace(/_/g, " ")}</span>
+                            {ms !== null && ` ${fmtWaktuPenuh(ms, { detik: false })}`}{" "}
+                            <span className="font-mono tabular-nums">{fmt(b.mm / 1000, 1)} m</span>
+                          </span>
+                        );
+                      })}
+                      {takWajar.length > BATAS_SEBUT_TAK_WAJAR &&
+                        ` · ${takWajar.length - BATAS_SEBUT_TAK_WAJAR} lainnya`}
+                    </span>
+                    .
                   </p>
                 )}
                 {akhir && garisWaspada?.perPrisma && (

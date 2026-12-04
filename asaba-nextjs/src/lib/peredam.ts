@@ -316,7 +316,11 @@ export function nilaiPeredam(opsi: {
  * Konfirmasi beberapa sesi saja tidak cukup untuk ini, karena bacaan sampah
  * datang beruntun. Pergeseran sungguhan tidak tersaring diam-diam: jauh sebelum mencapai 10×
  * batas Awas, Awas sudah diakui dan dikirim.
+ *
+ * Ambang null — site yang belum dikenal — jatuh ke lantai 1 m. Tanpa tahu skala
+ * site, batas paling longgar itu masih menyaring koordinat yang tidak mungkin,
+ * dan lebih baik daripada memulangkan Infinity yang tidak menyaring apa pun.
  */
-export function batasTakWajarMm(ambang: AmbangSite): number {
-  return Math.max(1000, 10 * ambang.geser.siagaMax);
+export function batasTakWajarMm(ambang: AmbangSite | null): number {
+  return Math.max(1000, 10 * (ambang?.geser.siagaMax ?? 0));
 }

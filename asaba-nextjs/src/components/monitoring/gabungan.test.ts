@@ -388,6 +388,58 @@ const RENTANG = [
   cek("rata-rata putus-putus saat acuan DF5 berganti", ambil(kR.putus).slice(5), [g[5].rata, g[6].rata]);
 }
 
+// ── Bacaan tak wajar: salah tembak, bukan gerakan ──────────────────────────
+//
+// 4 Des 2026 09:46, BS1 kolam BPP: jarak miringnya tetap 30,0 m tapi
+// koordinatnya 53,4 m dari acuan — alat menembak ke arah lain. Jalur alarm
+// membuangnya ("melebihi batas wajar 1,5 m, diperlakukan sebagai tidak
+// terbaca") dan tingkat BS1 tetap Normal, sementara grafik menggambarnya
+// penuh: sumbu Y melar ke 60.000 mm dan gerak nyata 0–50 mm rata jadi satu
+// garis di dasar grafik. Satu salah tembak menghapus seluruh isi layar.
+{
+  const bs1: PrismaRentang = {
+    id_prisma: "P10",
+    nama_prisma: "BS1",
+    acuan_sah: true,
+    titik: [
+      { t: "2026-12-04 09:06:00", dnMm: 3, deMm: 4, dzMm: 0 },
+      { t: "2026-12-04 09:46:00", dnMm: -51323.2, deMm: -14684.1, dzMm: 8500 },
+      { t: "2026-12-04 10:06:00", dnMm: 6, deMm: 8, dzMm: 0 },
+    ],
+  };
+  const o = olahRentang([bs1], "akhir", AMBANG_R);
+  cek("batas = 10x ambang Awas, sama dengan alarm", o.batasTakWajarMm, 1500);
+  cek("bacaan 53 m tidak jadi titik grafik", o.seri[0].seri.map((t) => t.mm), [5, 10]);
+  cek("yang dibuang dilaporkan, bukan hilang diam-diam", o.takWajar.length, 1);
+  cek("yang dibuang menyebut prisma dan besarnya", [o.takWajar[0].nama, Math.round(o.takWajar[0].mm)], ["BS1", 53383]);
+  // Angka utamanya kembali ke bacaan terakhir yang sah, bukan ke lompatannya.
+  dekat("pergeseran akhir dari bacaan sah terakhir", o.ringkas[0].geserMm, 10);
+  cek("prisma tetap terbaca selama ada bacaan sah lain", o.ringkas[0].tertembak, true);
+}
+
+{
+  // Seluruh bacaan prisma tak wajar = prisma itu tidak terbaca, persis seperti
+  // gagal ditembak. Nol bukan jawabannya: "tidak diketahui", bukan "diam".
+  const o = olahRentang(
+    [{ id_prisma: "P10", nama_prisma: "BS1", acuan_sah: true, titik: [{ t: "2026-12-04 09:46:00", dnMm: -51323.2, deMm: -14684.1, dzMm: 0 }] }],
+    "akhir",
+    AMBANG_R
+  );
+  cek("semua bacaan tak wajar: prisma jadi tidak terbaca", [o.ringkas[0].tertembak, o.ringkas[0].geserMm], [false, null]);
+  cek("dan tetap dilaporkan sebagai bacaan dibuang", o.takWajar.length, 1);
+}
+
+{
+  // Bacaan besar yang MASIH di bawah batas tidak boleh ikut tersaring: 120 mm
+  // itu Siaga sungguhan, justru yang paling perlu terlihat.
+  const o = olahRentang(
+    [{ id_prisma: "P1", nama_prisma: "DF1", acuan_sah: true, titik: [{ t: "2026-12-04 09:06:00", dnMm: 0, deMm: 120, dzMm: 0 }] }],
+    "akhir",
+    AMBANG_R
+  );
+  cek("pergeseran sungguhan tidak ikut tersaring", [o.takWajar.length, o.ringkas[0].status], [0, "Siaga"]);
+}
+
 {
   // Status resmi dari server (1 Des 2026): titik prisma mengikuti tingkat alarm.
   const resmi = [{ ...RENTANG[0], status_resmi: "Waspada" }];

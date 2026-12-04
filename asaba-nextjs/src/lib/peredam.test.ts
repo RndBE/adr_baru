@@ -313,6 +313,9 @@ const KOLAM: AmbangSite = {
 cek("batas tak wajar Kolam BPP (Awas 150 mm) = 1,5 m", batasTakWajarMm(KOLAM), 1500);
 cek("batas tak wajar paling sedikit 1 m",
   batasTakWajarMm({ geser: { normalMax: 5, waspadaMax: 10, siagaMax: 20 }, laju: { waspadaMin: 1, siagaMin: 2, awasMin: 3 } }), 1000);
+// Halaman analisa gabungan memanggilnya dengan ambang yang boleh null (site
+// belum termuat). Lantai 1 m tetap menyaring, bukan membiarkan semuanya lewat.
+cek("ambang null: jatuh ke lantai 1 m", batasTakWajarMm(null), 1000);
 
 // ── Pulih ke Normal menunggu N siklus Normal beruntun (konfirmasiPulih) ──
 {
