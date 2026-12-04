@@ -9,6 +9,8 @@ import {
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
+  usePlotArea,
+  useYAxisScale,
   XAxis,
   YAxis,
 } from "recharts";
@@ -29,6 +31,7 @@ import { WARNA_STATUS, statusTerburuk, type AmbangSite, type StatusLabel } from 
 import type { PrismaRingkas } from "./derive";
 import {
   gabungkanPrisma,
+  susunLabelGaris,
   kunciGaris,
   MIN_TERLEWAT_PUTUS,
   olahRentang,
@@ -236,6 +239,65 @@ function DenahVektor({
   );
 }
 
+// ─── Garis Waspada per prisma ────────────────────────────────────────────────
+
+/** Pola garis Waspada per prisma: titik-strip, beda dari putus-putus celah seri. */
+const POLA_WASPADA_PRISMA = "7 3 1.5 3";
+/** Jarak tegak terkecil antar baris label (px) — sedikit di atas tinggi hurufnya. */
+const JARAK_LABEL_PX = 13;
+
+interface GarisWaspadaPrisma {
+  kunci: string;
+  nama: string;
+  /** Ambang Waspada prisma ini: ambang site + toleransinya, mm. */
+  mm: number;
+  warna: string;
+}
+
+/**
+ * Label garis Waspada tiap prisma, di tepi kanan grafik dengan warna prisma.
+ *
+ * Tidak memakai label bawaan ReferenceLine: ambang antarprisma hanya selisih
+ * beberapa milimeter, jadi label bawaan akan saling menimpa. Posisi piksel tiap
+ * garis dibaca dari skala sumbu Y grafik itu sendiri, lalu garis yang
+ * berhimpit ditulis berjajar dalam satu baris (susunLabelGaris).
+ */
+function LabelWaspadaPrisma({ garis }: { garis: readonly GarisWaspadaPrisma[] }) {
+  const skalaY = useYAxisScale();
+  const area = usePlotArea();
+  if (!skalaY || !area) return null;
+  // Garis dasar teks paling atas 10 px di bawah tepi atas area plot, supaya
+  // hurufnya tidak terpotong.
+  const baris = susunLabelGaris(
+    garis.map((g) => ({ ...g, yPx: skalaY(g.mm) ?? Number.NaN })),
+    JARAK_LABEL_PX,
+    area.y + 10
+  );
+  const x = area.x + area.width - 4;
+  return (
+    <g pointerEvents="none">
+      {baris.map((b) => {
+        return (
+          <text key={b.isi[0].kunci} x={x} y={b.yLabel} textAnchor="end" fontSize={10.5} fontFamily={FONT_MONO}>
+            {b.isi.flatMap((g, i) => [
+              ...(i > 0
+                ? [
+                    <tspan key={`${g.kunci}-sela`} fill="var(--ink-3)">
+                      {" · "}
+                    </tspan>,
+                  ]
+                : []),
+              <tspan key={g.kunci} fill={g.warna}>
+                {`${g.nama.replace(/_/g, " ")} ${fmt(g.mm, 1)}`}
+              </tspan>,
+            ])}
+          </text>
+        );
+      })}
+    </g>
+  );
+}
+
 // ─── Tooltip grafik ──────────────────────────────────────────────────────────
 
 /**
@@ -412,8 +474,10 @@ export function AnalisaGabungan({
 
   // Garis Waspada di grafik mengikuti aturan alarm: ambang site ditambah
   // toleransi alat tiap prisma (makin jauh prismanya, makin besar). Satu prisma
-  // dipilih = garis di ambang prisma itu; beberapa = garis dasar site dengan
-  // daftar ambang tiap prisma di bawah grafik.
+  // dipilih = satu garis di ambang prisma itu. Beberapa prisma dengan toleransi
+  // = satu garis per prisma, berwarna sama dengan garis prismanya, supaya tiap
+  // prisma dibandingkan dengan ambangnya sendiri — bukan dengan ambang dasar
+  // site yang tidak berlaku bagi prisma mana pun (diminta 4 Des 2026).
   const garisWaspada = useMemo(() => {
     if (!ambang) return null;
     const dasar = ambang.geser.normalMax;
@@ -426,15 +490,17 @@ export function AnalisaGabungan({
         perPrisma: null,
       };
     }
-    const adaToleransi = dipakai.some((p) => (p.toleransiMm ?? 0) > 0);
-    return {
-      y: dasar,
-      label: adaToleransi ? `Waspada dasar ${fmt(dasar, 0)} mm` : `Waspada ${fmt(dasar, 0)} mm`,
-      perPrisma: adaToleransi
-        ? dipakai.map((p) => `${p.nama.replace(/_/g, " ")} ${fmt(dasar + (p.toleransiMm ?? 0), 1)}`)
-        : null,
-    };
-  }, [ambang, hasil]);
+    if (!dipakai.some((p) => (p.toleransiMm ?? 0) > 0)) {
+      return { y: dasar, label: `Waspada ${fmt(dasar, 0)} mm`, perPrisma: null };
+    }
+    // Warna mengikuti urutan seri.prisma — urutan yang sama dengan garis prismanya.
+    const urutan = new Map(seri.prisma.map((p, i) => [p.id, i]));
+    const perPrisma: GarisWaspadaPrisma[] = dipakai.map((p, i) => {
+      const ke = urutan.get(p.id) ?? i;
+      return { kunci: `waspada-${ke}`, nama: p.nama, mm: dasar + (p.toleransiMm ?? 0), warna: warnaSeri(ke) };
+    });
+    return { y: null, label: null, perPrisma };
+  }, [ambang, hasil, seri]);
 
   const semua = () => setPilih(new Set(bisa.map((p) => p.id)));
   const kosongkan = () => setPilih(new Set());
@@ -817,7 +883,7 @@ export function AnalisaGabungan({
                       {/* Garis ambang hanya digambar pada basis yang memang
                           diukur dari R0 — pada basis "selama" ia akan
                           membandingkan gerak sejendela dengan batas jarak total. */}
-                      {garisWaspada && akhir && (
+                      {garisWaspada && akhir && garisWaspada.y !== null && (
                         <ReferenceLine
                           y={garisWaspada.y}
                           // Ambang prisma jauh bisa di atas data tertinggi;
@@ -834,6 +900,20 @@ export function AnalisaGabungan({
                           }}
                         />
                       )}
+                      {/* Satu garis Waspada per prisma (ambang + toleransinya),
+                          warna prismanya; labelnya ditulis LabelWaspadaPrisma. */}
+                      {akhir &&
+                        garisWaspada?.perPrisma?.map((g) => (
+                          <ReferenceLine
+                            key={g.kunci}
+                            y={g.mm}
+                            ifOverflow="extendDomain"
+                            stroke={g.warna}
+                            strokeOpacity={0.9}
+                            strokeDasharray={POLA_WASPADA_PRISMA}
+                          />
+                        ))}
+                      {akhir && garisWaspada?.perPrisma && <LabelWaspadaPrisma garis={garisWaspada.perPrisma} />}
                       {/* Penanda acuan baru: titik SESUDAH garis ini diukur dari
                           posisi baru prisma itu (Perbarui arah bidik), bukan
                           dari R0 — lompatan garisnya di sini pergantian acuan,
@@ -990,8 +1070,11 @@ export function AnalisaGabungan({
                 )}
                 {akhir && garisWaspada?.perPrisma && (
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-(--ink-3)">
-                    Ambang Waspada tiap prisma (ambang site + toleransi alat menurut jaraknya, mm):{" "}
-                    <span className="font-mono tabular-nums text-(--ink-2)">{garisWaspada.perPrisma.join(" · ")}</span>
+                    Garis titik-strip = ambang Waspada tiap prisma, warnanya sama dengan garis prismanya (ambang
+                    site {fmt(ambang?.geser.normalMax ?? null, 0)} mm + toleransi alat menurut jaraknya, mm):{" "}
+                    <span className="font-mono tabular-nums text-(--ink-2)">
+                      {garisWaspada.perPrisma.map((g) => `${g.nama.replace(/_/g, " ")} ${fmt(g.mm, 1)}`).join(" · ")}
+                    </span>
                   </p>
                 )}
                 {tampilRata && seri.tidakLengkap > 0 && (

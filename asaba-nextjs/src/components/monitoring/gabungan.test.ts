@@ -15,6 +15,7 @@
  */
 import {
   gabungkanPrisma,
+  susunLabelGaris,
   kunciGaris,
   olahRentang,
   selisihArah,
@@ -386,6 +387,41 @@ const RENTANG = [
   // Rata-rata putus-putus juga di baris tempat acuan prisma berganti.
   const kR = kunciGaris("rata");
   cek("rata-rata putus-putus saat acuan DF5 berganti", ambil(kR.putus).slice(5), [g[5].rata, g[6].rata]);
+}
+
+// ── Label garis Waspada per prisma: yang berhimpit ditulis satu baris ──────
+{
+  // Piksel: 100 & 106 rapat (satu baris), 130 cukup jauh (baris sendiri),
+  // 140 hanya 10 px dari 130 (ikut baris 130). Urutan masukan sengaja acak.
+  const g = [
+    { k: "DF3", yPx: 130 },
+    { k: "DF1", yPx: 100 },
+    { k: "BS1", yPx: 140 },
+    { k: "DF2", yPx: 106 },
+  ];
+  const b = susunLabelGaris(g, 13);
+  cek("label rapat jadi satu baris, urut dari atas", b.map((x) => x.isi.map((i) => i.k)), [["DF1", "DF2"], ["DF3", "BS1"]]);
+  cek("label tepat di atas garis teratas kelompoknya", b.map((x) => x.yLabel), [96, 126]);
+  cek("garis di luar domain (NaN) dilewati", susunLabelGaris([{ yPx: NaN }, { yPx: 5 }], 13).length, 1);
+  cek("tanpa garis, tanpa label", susunLabelGaris([], 13), []);
+}
+
+{
+  // Data uji lokal 4 Des 2026: P1 di 45,0 px, P10 57,5, P9 58,0 (P10 dan P9
+  // sama-sama 22,9 mm). Diukur ke garis pembuka, P9 terpisah dari P10 yang
+  // berhimpit dengannya; diukur ke garis terdekat, ketiganya satu baris.
+  const b = susunLabelGaris([{ k: "P1", yPx: 44.96 }, { k: "P10", yPx: 57.52 }, { k: "P9", yPx: 57.99 }], 13);
+  cek("garis berhimpit tidak terpisah ke dua baris", b.map((x) => x.isi.map((i) => i.k)), [["P1", "P10", "P9"]]);
+}
+
+{
+  // Garis teratas di dekat tepi atas grafik: labelnya terdorong ke batas atas,
+  // dan baris berikutnya ikut terdorong supaya tidak tertimpa (P3 23,9 px,
+  // P1 45,0 px, batas atas 22 px).
+  const b = susunLabelGaris([{ k: "P3", yPx: 23.9 }, { k: "P1", yPx: 30 }, { k: "P10", yPx: 45 }], 13, 22);
+  cek("dua garis teratas satu baris", b.map((x) => x.isi.length), [2, 1]);
+  cek("label teratas tidak keluar batas atas", b[0].yLabel, 22);
+  cek("baris berikutnya sedikitnya 13 px di bawahnya", b[1].yLabel - b[0].yLabel >= 13, true);
 }
 
 // ── Bacaan tak wajar: salah tembak, bukan gerakan ──────────────────────────

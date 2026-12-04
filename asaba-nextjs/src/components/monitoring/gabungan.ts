@@ -773,3 +773,47 @@ export function olahRentang(
 
   return { ringkas, seri, acuanBaru, takWajar, batasTakWajarMm: batasTakWajar };
 }
+
+// ─── Label garis Waspada per prisma ──────────────────────────────────────────
+
+/**
+ * Susun label garis mendatar supaya tidak saling menimpa.
+ *
+ * Toleransi tiap prisma hanya beberapa milimeter berbeda — prisma 120 m dan
+ * 180 m dari alat 2″ selisih ambangnya di bawah 2 mm — jadi garis Waspada
+ * mereka nyaris berhimpit, dan labelnya akan saling menimpa sampai tak satu pun
+ * terbaca.
+ *
+ * `yPx` = posisi piksel garis (kecil = lebih atas). Garis yang jaraknya ke garis
+ * TERDEKAT di atasnya kurang dari `jarakMinPx` masuk kelompok yang sama dan
+ * ditulis dalam satu baris label, berjajar ke samping, yang paling atas dulu.
+ * Diukur ke garis terdekat, bukan ke garis pembuka kelompok: dua garis yang
+ * persis berhimpit tidak boleh terpisah ke dua baris hanya karena garis ketiga
+ * kebetulan membuka kelompoknya sedikit lebih atas.
+ *
+ * `yLabel` = garis dasar teks baris itu: tepat di atas garis teratas
+ * kelompoknya, tidak lebih atas dari `batasAtasPx`, dan sedikitnya `jarakMinPx`
+ * di bawah baris sebelumnya — jadi baris yang terdorong turun dari tepi atas
+ * grafik tidak menimpa baris berikutnya.
+ */
+export function susunLabelGaris<T extends { yPx: number }>(
+  garis: readonly T[],
+  jarakMinPx: number,
+  batasAtasPx = Number.NEGATIVE_INFINITY
+): { yPx: number; yLabel: number; isi: T[] }[] {
+  const urut = garis.filter((g) => Number.isFinite(g.yPx)).sort((a, b) => a.yPx - b.yPx);
+  const kelompok: { yPx: number; isi: T[] }[] = [];
+  let sebelumnya = Number.NEGATIVE_INFINITY;
+  for (const g of urut) {
+    const akhir = kelompok[kelompok.length - 1];
+    if (akhir && g.yPx - sebelumnya < jarakMinPx) akhir.isi.push(g);
+    else kelompok.push({ yPx: g.yPx, isi: [g] });
+    sebelumnya = g.yPx;
+  }
+  let labelSebelumnya = Number.NEGATIVE_INFINITY;
+  return kelompok.map((k) => {
+    const yLabel = Math.max(k.yPx - 4, batasAtasPx, labelSebelumnya + jarakMinPx);
+    labelSebelumnya = yLabel;
+    return { ...k, yLabel };
+  });
+}
