@@ -1,5 +1,5 @@
 // pdfmake 0.2 tidak membawa tipe sendiri. Hanya bagian yang dipakai
-// lib/pdf-hasil-pengukuran.ts yang dideklarasikan di sini.
+// lib/pdf-laporan-pemantauan.ts yang dideklarasikan di sini.
 declare module "pdfmake/build/pdfmake" {
   interface DokumenPdfMake {
     getBlob(cb: (blob: Blob) => void): void;

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { MAKS_HARI_PDF } from "@/lib/pdf-hasil-pengukuran";
+import { MAKS_HARI_PDF } from "@/lib/pdf-laporan-pemantauan";
 import { IsiRentang, lamaHari } from "./rentang-waktu";
 
 /** Batas rentang Unduh Excel — sama dengan /api/hasil-pengukuran/rentang. */
@@ -24,8 +24,8 @@ const tombol =
 /**
  * Tombol Unduh Hasil Pengukuran dengan dua pilihan: running yang sedang
  * dipilih (berkas lama, tidak berubah) atau semua running site itu pada satu
- * rentang tanggal. Keduanya bisa Excel atau PDF; isi PDF sama dengan Excel,
- * tetapi rentangnya lebih pendek (MAKS_HARI_PDF).
+ * rentang tanggal. Keduanya bisa Excel atau PDF; PDF-nya laporan pemantauan
+ * (pdf-laporan-pemantauan.ts) dengan rentang lebih pendek (MAKS_HARI_PDF).
  *
  * Rentang ditahan sebagai draf sampai "Unduh" ditekan, seperti RentangWaktu.
  * Format terakhir yang dipilih tetap terpilih saat menu dibuka lagi.
@@ -168,7 +168,9 @@ export function UnduhExcelMenu({
             <p className="font-mono text-[22px] font-semibold tabular-nums text-(--ink)">{labelRunning ?? "—"}</p>
             {keteranganRunning && <p className="text-[12.5px] text-(--ink-2)">{keteranganRunning}</p>}
             <p className="max-w-[320px] text-[12px] leading-relaxed text-(--ink-3)">
-              Isinya sama dengan tabel catatan ukur di halaman ini.
+              {format === "pdf"
+                ? "Laporan pemantauan: status, rata-rata, grafik, denah dan tabel siklus."
+                : "Isinya sama dengan tabel catatan ukur di halaman ini."}
             </p>
           </div>
         </div>
@@ -207,6 +209,8 @@ export function UnduhExcelMenu({
                 <span className="font-mono tabular-nums">{hari}</span> hari · semua running · maks.{" "}
                 {maksHari} hari
               </>
+            ) : format === "pdf" ? (
+              "Laporan A4, siap cetak."
             ) : (
               "Satu baris per prisma."
             )}

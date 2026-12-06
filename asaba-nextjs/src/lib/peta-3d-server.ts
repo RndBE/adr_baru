@@ -23,7 +23,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import type { Peta3dVersi } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSite, invalidateSiteCache } from "@/lib/sites";
+import { getSite, invalidateSiteCache, type SiteBasemap } from "@/lib/sites";
 import { waktuDateLokal } from "@/components/monitoring/format";
 import {
   BATAS_PROSES_MS,
@@ -34,6 +34,7 @@ import {
   type JenisUnggahan,
   type KotakUtm,
   namaBerkas,
+  namaBerkasSah,
   periksaEcw,
   pindahGridDem,
   tokenSah,
@@ -41,6 +42,7 @@ import {
   urlBerkas,
 } from "@/lib/aturan-peta-3d";
 import { RasterKontur, bacaKonturDxfBerkas, bacaPngAbuAlfa, pngAbuAlfa } from "@/lib/kontur-dem";
+import { konturDariDem, type KonturLaporan, type KotakEn } from "@/lib/kontur-garis";
 
 export function direktoriPeta(): string {
   return process.env.PETA_3D_DIR?.trim() || path.resolve(process.cwd(), "..", "..", "adr-data", "peta-3d");
@@ -391,4 +393,32 @@ export async function prismaPratinjau(site: string): Promise<PrismaPratinjau[]> 
 
 export async function bacaBerkas(nama: string): Promise<Buffer | null> {
   return fs.readFile(path.join(direktoriPeta(), nama)).catch(() => null);
+}
+
+const AWALAN_BERKAS = "/api/peta-3d/berkas/";
+
+/**
+ * Garis kontur relief site di sekitar `area` untuk laporan PDF (kontur-garis.ts).
+ * DEM-nya hasil unggahan Peta 3D (/api/peta-3d/berkas/…) atau, untuk site lama,
+ * berkas di public/. Null bila site tidak punya relief atau berkasnya hilang —
+ * laporan tetap dibuat, hanya tanpa kontur.
+ */
+export async function bacaKonturLaporan(basemap: SiteBasemap | null, area: KotakEn): Promise<KonturLaporan | null> {
+  if (!basemap?.demUrl || basemap.demMinZ === null || basemap.demMaxZ === null) return null;
+  const url = basemap.demUrl;
+  let isi: Buffer | null = null;
+  if (url.startsWith(AWALAN_BERKAS)) {
+    const nama = url.slice(AWALAN_BERKAS.length);
+    if (namaBerkasSah(nama)) isi = await bacaBerkas(nama);
+  } else if (url.startsWith("/") && !url.includes("..")) {
+    isi = await fs.readFile(path.join(process.cwd(), "public", url)).catch(() => null);
+  }
+  if (!isi) return null;
+  try {
+    const kotak = { minE: basemap.minE, maxE: basemap.maxE, minN: basemap.minN, maxN: basemap.maxN };
+    return konturDariDem(bacaPngAbuAlfa(isi), kotak, basemap.demMinZ, basemap.demMaxZ, area);
+  } catch (e) {
+    console.error("[bacaKonturLaporan]", url, e);
+    return null;
+  }
 }

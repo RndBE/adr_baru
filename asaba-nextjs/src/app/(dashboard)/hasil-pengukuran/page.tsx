@@ -47,15 +47,24 @@ import {
   namaBerkasExcel,
   namaBerkasExcelRentang,
 } from "@/lib/excel-hasil-pengukuran";
+import { susunLaporan, type DataRentangApi } from "@/lib/laporan-pemantauan";
 import {
-  buatPdfHasilPengukuran,
-  buatPdfHasilPengukuranRentang,
-  namaBerkasPdf,
-  namaBerkasPdfRentang,
-} from "@/lib/pdf-hasil-pengukuran";
+  bingkaiDenah,
+  buatPdfLaporan,
+  muatLogo,
+  muatOrtofoto,
+  namaBerkasLaporan,
+  stempelDibuat,
+} from "@/lib/pdf-laporan-pemantauan";
 import { UnduhExcelMenu, type FormatUnduh } from "@/components/monitoring/unduh-excel-menu";
 import { useHanyaLihat } from "@/components/kejadian-alarm/dialog-kejadian";
 import { fmtTanggalPendek, stempelDb } from "@/components/monitoring/rentang-waktu";
+
+/** Jam dinding sesi dalam bentuk DB, "2026-12-01 09:11:08". */
+function waktuDb(d: string | Date | null | undefined): string {
+  if (!d) return "";
+  return (typeof d === "string" ? d : d.toISOString()).slice(0, 19).replace("T", " ");
+}
 
 /** Picu unduhan berkas yang dibuat di peramban. */
 function simpanBerkas(blob: Blob, nama: string) {
@@ -246,25 +255,60 @@ function HasilPengukuranContent() {
       `/hasil-pengukuran/${encodeURIComponent(nama)}?log=${logAktif?.id_log ?? ""}`
     );
 
+  /** Catatan ukur satu rentang dari server; galatnya dilempar sebagai kalimat server. */
+  /** `kontur` = sertakan garis kontur Peta 3D untuk denah laporan PDF. */
+  const ambilRentang = async (site: string, dari: string, sampai: string, kontur = false): Promise<DataRentangApi> => {
+    const res = await fetch(
+      `/api/hasil-pengukuran/rentang?${new URLSearchParams({ site, dari, sampai, ...(kontur ? { kontur: "1" } : {}) })}`
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) throw new Error(json?.error ?? "");
+    return json.data as DataRentangApi;
+  };
+
+  /** Laporan PDF pemantauan (laporan-pemantauan.ts + pdf-laporan-pemantauan.ts). */
+  const simpanLaporan = async (data: DataRentangApi) => {
+    const laporan = susunLaporan(data, stempelDibuat(new Date()));
+    // Ortofoto dipotong ke bingkai denah di sini (kanvas peramban), bukan di server.
+    const bingkai = laporan.akhir.length
+      ? bingkaiDenah(laporan.akhir.map((x) => ({ e: x.E, n: x.N })), laporan.rts)
+      : null;
+    const [logo, ortofoto] = await Promise.all([
+      muatLogo(),
+      data.site.basemap && bingkai ? muatOrtofoto(data.site.basemap, bingkai.atas) : Promise.resolve(null),
+    ]);
+    simpanBerkas(await buatPdfLaporan(laporan, logo, ortofoto), namaBerkasLaporan(data.site.nama, data.dari, data.sampai));
+  };
+
+  const pesanGagal = (jenis: string, e: unknown) =>
+    e instanceof Error && e.message ? `Berkas ${jenis} gagal dibuat — ${e.message}` : `Berkas ${jenis} gagal dibuat. Coba lagi.`;
+
   const unduhRunning = async (format: FormatUnduh) => {
     if (baris.length === 0 || !logAktif) return;
     setMengunduh(true);
     setUnduhError("");
     try {
-      const tanggal = fmtDate(logAktif.datetime);
-      const isi = {
-        rows: baris,
-        namaSite: siteAktif?.nama ?? (logAktif.site?.toUpperCase() || ""),
-        tanggal,
-      };
       if (format === "pdf") {
-        simpanBerkas(await buatPdfHasilPengukuran(isi), namaBerkasPdf(tanggal));
+        // Laporan satu running = rentang dari jam running itu sampai jam yang sama.
+        const waktu = waktuDb(logAktif.datetime);
+        const data = await ambilRentang(logAktif.site ?? "", waktu, waktu, true);
+        if (data.sesi.length === 0) {
+          setUnduhError("Running ini belum punya data prisma untuk dilaporkan.");
+          return;
+        }
+        await simpanLaporan(data);
       } else {
-        simpanBerkas(await buatExcelHasilPengukuran(isi), namaBerkasExcel(tanggal));
+        const tanggal = fmtDate(logAktif.datetime);
+        const blob = await buatExcelHasilPengukuran({
+          rows: baris,
+          namaSite: siteAktif?.nama ?? (logAktif.site?.toUpperCase() || ""),
+          tanggal,
+        });
+        simpanBerkas(blob, namaBerkasExcel(tanggal));
       }
     } catch (e) {
       console.error(`[unduh ${format}]`, e);
-      setUnduhError(`Berkas ${format === "pdf" ? "PDF" : "Excel"} gagal dibuat. Coba lagi.`);
+      setUnduhError(pesanGagal(format === "pdf" ? "PDF" : "Excel", e));
     } finally {
       setMengunduh(false);
     }
@@ -290,21 +334,19 @@ function HasilPengukuranContent() {
     setUnduhError("");
     const jenis = format === "pdf" ? "PDF" : "Excel";
     try {
-      const q = new URLSearchParams({
-        site: siteRentang,
-        dari: stempelDb(dari, jamDari, "awal"),
-        sampai: stempelDb(sampai, jamSampai, "akhir"),
-      });
-      const res = await fetch(`/api/hasil-pengukuran/rentang?${q}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setUnduhError(json?.error ? `Berkas ${jenis} gagal dibuat — ${json.error}` : `Berkas ${jenis} gagal dibuat. Coba lagi.`);
+      const data = await ambilRentang(
+        siteRentang,
+        stempelDb(dari, jamDari, "awal"),
+        stempelDb(sampai, jamSampai, "akhir"),
+        format === "pdf"
+      );
+      const label = `${fmtTanggalPendek(dari)} ${jamDari} s.d. ${fmtTanggalPendek(sampai)} ${jamSampai}`;
+      if (data.sesi.length === 0) {
+        setUnduhError(`Tidak ada running dengan data prisma pada ${label}.`);
         return;
       }
-      const sesi = (json.data?.sesi ?? []) as Array<{ waktu: string; rows: PengukuranRow[] }>;
-      const label = `${fmtTanggalPendek(dari)} ${jamDari} s.d. ${fmtTanggalPendek(sampai)} ${jamSampai}`;
-      if (sesi.length === 0) {
-        setUnduhError(`Tidak ada running dengan data prisma pada ${label}.`);
+      if (format === "pdf") {
+        await simpanLaporan(data);
         return;
       }
       // "2026-11-29 12:11:08" → "29-11-2026 12:11", bentuk yang sama dengan berkas per running.
@@ -312,25 +354,15 @@ function HasilPengukuranContent() {
         const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(w);
         return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}:${m[5]}` : w;
       };
-      const isi = {
-        running: sesi.map((s) => ({ waktu: fmtWaktu(s.waktu), rows: s.rows })),
-        namaSite: json.data?.site?.nama ?? siteRentang.toUpperCase(),
+      const blob = await buatExcelHasilPengukuranRentang({
+        running: data.sesi.map((s) => ({ waktu: fmtWaktu(s.waktu), rows: s.rows as unknown as PengukuranRow[] })),
+        namaSite: data.site?.nama ?? siteRentang.toUpperCase(),
         rentang: label,
-      };
-      if (format === "pdf") {
-        simpanBerkas(
-          await buatPdfHasilPengukuranRentang(isi),
-          namaBerkasPdfRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai))
-        );
-      } else {
-        simpanBerkas(
-          await buatExcelHasilPengukuranRentang(isi),
-          namaBerkasExcelRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai))
-        );
-      }
+      });
+      simpanBerkas(blob, namaBerkasExcelRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai)));
     } catch (e) {
       console.error(`[unduh ${format} rentang]`, e);
-      setUnduhError(`Berkas ${jenis} gagal dibuat. Coba lagi.`);
+      setUnduhError(pesanGagal(jenis, e));
     } finally {
       setMengunduh(false);
     }
