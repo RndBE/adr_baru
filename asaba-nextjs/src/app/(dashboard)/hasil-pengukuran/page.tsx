@@ -47,7 +47,13 @@ import {
   namaBerkasExcel,
   namaBerkasExcelRentang,
 } from "@/lib/excel-hasil-pengukuran";
-import { UnduhExcelMenu } from "@/components/monitoring/unduh-excel-menu";
+import {
+  buatPdfHasilPengukuran,
+  buatPdfHasilPengukuranRentang,
+  namaBerkasPdf,
+  namaBerkasPdfRentang,
+} from "@/lib/pdf-hasil-pengukuran";
+import { UnduhExcelMenu, type FormatUnduh } from "@/components/monitoring/unduh-excel-menu";
 import { useHanyaLihat } from "@/components/kejadian-alarm/dialog-kejadian";
 import { fmtTanggalPendek, stempelDb } from "@/components/monitoring/rentang-waktu";
 
@@ -240,21 +246,25 @@ function HasilPengukuranContent() {
       `/hasil-pengukuran/${encodeURIComponent(nama)}?log=${logAktif?.id_log ?? ""}`
     );
 
-  const unduhExcel = async () => {
+  const unduhRunning = async (format: FormatUnduh) => {
     if (baris.length === 0 || !logAktif) return;
     setMengunduh(true);
     setUnduhError("");
     try {
       const tanggal = fmtDate(logAktif.datetime);
-      const blob = await buatExcelHasilPengukuran({
+      const isi = {
         rows: baris,
         namaSite: siteAktif?.nama ?? (logAktif.site?.toUpperCase() || ""),
         tanggal,
-      });
-      simpanBerkas(blob, namaBerkasExcel(tanggal));
+      };
+      if (format === "pdf") {
+        simpanBerkas(await buatPdfHasilPengukuran(isi), namaBerkasPdf(tanggal));
+      } else {
+        simpanBerkas(await buatExcelHasilPengukuran(isi), namaBerkasExcel(tanggal));
+      }
     } catch (e) {
-      console.error("[unduh Excel]", e);
-      setUnduhError("Berkas Excel gagal dibuat. Coba lagi.");
+      console.error(`[unduh ${format}]`, e);
+      setUnduhError(`Berkas ${format === "pdf" ? "PDF" : "Excel"} gagal dibuat. Coba lagi.`);
     } finally {
       setMengunduh(false);
     }
@@ -268,10 +278,17 @@ function HasilPengukuranContent() {
     return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : new Date();
   }, [logAktif]);
 
-  const unduhExcelRentang = async (dari: Date, sampai: Date, jamDari: string, jamSampai: string) => {
+  const unduhRentang = async (
+    format: FormatUnduh,
+    dari: Date,
+    sampai: Date,
+    jamDari: string,
+    jamSampai: string
+  ) => {
     if (!siteRentang) return;
     setMengunduh(true);
     setUnduhError("");
+    const jenis = format === "pdf" ? "PDF" : "Excel";
     try {
       const q = new URLSearchParams({
         site: siteRentang,
@@ -281,7 +298,7 @@ function HasilPengukuranContent() {
       const res = await fetch(`/api/hasil-pengukuran/rentang?${q}`);
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
-        setUnduhError(json?.error ? `Berkas Excel gagal dibuat — ${json.error}` : "Berkas Excel gagal dibuat. Coba lagi.");
+        setUnduhError(json?.error ? `Berkas ${jenis} gagal dibuat — ${json.error}` : `Berkas ${jenis} gagal dibuat. Coba lagi.`);
         return;
       }
       const sesi = (json.data?.sesi ?? []) as Array<{ waktu: string; rows: PengukuranRow[] }>;
@@ -295,15 +312,25 @@ function HasilPengukuranContent() {
         const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(w);
         return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}:${m[5]}` : w;
       };
-      const blob = await buatExcelHasilPengukuranRentang({
+      const isi = {
         running: sesi.map((s) => ({ waktu: fmtWaktu(s.waktu), rows: s.rows })),
         namaSite: json.data?.site?.nama ?? siteRentang.toUpperCase(),
         rentang: label,
-      });
-      simpanBerkas(blob, namaBerkasExcelRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai)));
+      };
+      if (format === "pdf") {
+        simpanBerkas(
+          await buatPdfHasilPengukuranRentang(isi),
+          namaBerkasPdfRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai))
+        );
+      } else {
+        simpanBerkas(
+          await buatExcelHasilPengukuranRentang(isi),
+          namaBerkasExcelRentang(fmtTanggalPendek(dari), fmtTanggalPendek(sampai))
+        );
+      }
     } catch (e) {
-      console.error("[unduh Excel rentang]", e);
-      setUnduhError("Berkas Excel gagal dibuat. Coba lagi.");
+      console.error(`[unduh ${format} rentang]`, e);
+      setUnduhError(`Berkas ${jenis} gagal dibuat. Coba lagi.`);
     } finally {
       setMengunduh(false);
     }
@@ -556,8 +583,8 @@ function HasilPengukuranContent() {
                         bisaRentang={!!siteRentang}
                         tanggalAwal={tanggalRunning}
                         mengunduh={mengunduh}
-                        onRunning={() => void unduhExcel()}
-                        onRentang={(d, s, j1, j2) => void unduhExcelRentang(d, s, j1, j2)}
+                        onRunning={(f) => void unduhRunning(f)}
+                        onRentang={(f, d, s, j1, j2) => void unduhRentang(f, d, s, j1, j2)}
                       />
                       <button
                         type="button"

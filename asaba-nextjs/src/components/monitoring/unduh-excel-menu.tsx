@@ -1,25 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, FileSpreadsheet, Loader2 } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MAKS_HARI_PDF } from "@/lib/pdf-hasil-pengukuran";
 import { IsiRentang, lamaHari } from "./rentang-waktu";
 
 /** Batas rentang Unduh Excel — sama dengan /api/hasil-pengukuran/rentang. */
 export const MAKS_HARI_EXCEL = 31;
 
 type Mode = "running" | "rentang";
+export type FormatUnduh = "excel" | "pdf";
+
+const FORMAT: { id: FormatUnduh; label: string; maksHari: number }[] = [
+  { id: "excel", label: "Excel", maksHari: MAKS_HARI_EXCEL },
+  { id: "pdf", label: "PDF", maksHari: MAKS_HARI_PDF },
+];
 
 const tombol =
   "inline-flex h-9 cursor-pointer items-center gap-2 rounded-[9px] px-3.5 text-[13px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/50 disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
- * Tombol Unduh Excel Hasil Pengukuran dengan dua pilihan: running yang sedang
+ * Tombol Unduh Hasil Pengukuran dengan dua pilihan: running yang sedang
  * dipilih (berkas lama, tidak berubah) atau semua running site itu pada satu
- * rentang tanggal.
+ * rentang tanggal. Keduanya bisa Excel atau PDF; isi PDF sama dengan Excel,
+ * tetapi rentangnya lebih pendek (MAKS_HARI_PDF).
  *
  * Rentang ditahan sebagai draf sampai "Unduh" ditekan, seperti RentangWaktu.
+ * Format terakhir yang dipilih tetap terpilih saat menu dibuka lagi.
  */
 export function UnduhExcelMenu({
   labelRunning,
@@ -40,11 +49,12 @@ export function UnduhExcelMenu({
   /** Tanggal bawaan rentang: tanggal running terpilih. */
   tanggalAwal: Date;
   mengunduh: boolean;
-  onRunning: () => void;
-  onRentang: (dari: Date, sampai: Date, jamDari: string, jamSampai: string) => void;
+  onRunning: (format: FormatUnduh) => void;
+  onRentang: (format: FormatUnduh, dari: Date, sampai: Date, jamDari: string, jamSampai: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("running");
+  const [format, setFormat] = useState<FormatUnduh>("excel");
   const [dari, setDari] = useState<Date>(tanggalAwal);
   const [sampai, setSampai] = useState<Date>(tanggalAwal);
   const [jamDari, setJamDari] = useState("00:00");
@@ -63,15 +73,17 @@ export function UnduhExcelMenu({
     setOpen(o);
   };
 
+  const maksHari = FORMAT.find((f) => f.id === format)?.maksHari ?? MAKS_HARI_EXCEL;
   const hari = lamaHari(dari, sampai);
-  const terlaluLama = hari > MAKS_HARI_EXCEL;
+  const terlaluLama = hari > maksHari;
   const bisaUnduh = mode === "running" ? bisaRunning : bisaRentang && !terlaluLama;
+  const IkonBerkas = format === "pdf" ? FileText : FileSpreadsheet;
 
   const unduh = () => {
     if (!bisaUnduh) return;
     setOpen(false);
-    if (mode === "running") onRunning();
-    else onRentang(dari, sampai, jamDari, jamSampai);
+    if (mode === "running") onRunning(format);
+    else onRentang(format, dari, sampai, jamDari, jamSampai);
   };
 
   const PILIHAN: { id: Mode; label: string; boleh: boolean }[] = [
@@ -86,12 +98,12 @@ export function UnduhExcelMenu({
         title={
           !bisaRunning && !bisaRentang
             ? "Tidak ada data untuk diunduh"
-            : "Unduh catatan ukur sebagai Excel — running ini atau satu rentang tanggal"
+            : "Unduh catatan ukur sebagai Excel atau PDF — running ini atau satu rentang tanggal"
         }
         className={cn(tombol, "bg-white text-(--ink-2) ring-1 ring-(--line) hover:text-(--ink)")}
       >
         {mengunduh ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-        Unduh Excel
+        Unduh
         <ChevronDown className="size-3.5 text-(--ink-3)" />
       </PopoverTrigger>
       <PopoverContent
@@ -151,13 +163,38 @@ export function UnduhExcelMenu({
             )}
             aria-hidden={mode !== "running"}
           >
-            <FileSpreadsheet className="size-7 text-(--navy)" aria-hidden="true" />
+            <IkonBerkas className="size-7 text-(--navy)" aria-hidden="true" />
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-(--ink-3)">Running terpilih</p>
             <p className="font-mono text-[22px] font-semibold tabular-nums text-(--ink)">{labelRunning ?? "—"}</p>
             {keteranganRunning && <p className="text-[12.5px] text-(--ink-2)">{keteranganRunning}</p>}
             <p className="max-w-[320px] text-[12px] leading-relaxed text-(--ink-3)">
               Isinya sama dengan tabel catatan ukur di halaman ini.
             </p>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-3">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-(--ink-3)">Format</span>
+          <div
+            role="radiogroup"
+            aria-label="Format berkas"
+            className="grid grid-cols-2 gap-1 rounded-[10px] bg-(--paper) p-1 ring-1 ring-(--line)"
+          >
+            {FORMAT.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={format === id}
+                onClick={() => setFormat(id)}
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center justify-center rounded-[7px] px-4 text-[12.5px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-(--navy)/40",
+                  format === id ? "bg-white text-(--ink) shadow-sm" : "text-(--ink-3) hover:text-(--ink-2)"
+                )}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -168,7 +205,7 @@ export function UnduhExcelMenu({
                 {/* Pendek sengaja: teks kaki yang lebih lebar dari kalender ikut
                     melebarkan panel, dan panelnya jadi berubah lebar tiap pindah tab. */}
                 <span className="font-mono tabular-nums">{hari}</span> hari · semua running · maks.{" "}
-                {MAKS_HARI_EXCEL} hari
+                {maksHari} hari
               </>
             ) : (
               "Satu baris per prisma."
