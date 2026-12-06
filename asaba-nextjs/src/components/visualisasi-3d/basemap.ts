@@ -324,7 +324,7 @@ function kePetak(img: HTMLImageElement, nx: number, ny: number): Uint8ClampedArr
  * kerapatan jaring dilakukan belakangan oleh sampelDem(), yang menolak sampel
  * yang menyentuh nodata.
  */
-async function muatDem(
+export async function muatDem(
   url: string,
   minZ: number,
   maxZ: number,

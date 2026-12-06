@@ -461,19 +461,90 @@ export interface OrtofotoDenah {
   kotak: KotakEn;
 }
 
+/** Relief bertekstur tampak miring (JPEG data URI selebar MIRING_W × MIRING_H) dan rentang tinggi DEM-nya. */
+export interface ReliefMiring {
+  href: string;
+  zMin: number;
+  zMax: number;
+}
+
+/** Ukuran tampak miring (pt). */
+export const MIRING_W = 515, MIRING_H = 250;
+
+export interface ProyeksiMiring {
+  ce: number;
+  cn: number;
+  bentang: number;
+  /** Lantai = bujur sangkar bentang × bentang di tengah prisma + RTS. */
+  lantai: KotakEn;
+  tinggiMin: number;
+  tinggiKali: number;
+  /** Titik UTM + tinggi (m) ke koordinat tampak miring (pt). */
+  ke: (e: number, n: number, h: number) => { x: number; y: number };
+}
+
+/**
+ * Proyeksi tampak miring dari barat daya: putar 45°, miringkan, tinggi
+ * diperbesar. Dipakai bersama oleh svgDenah dan gambarReliefMiring supaya
+ * relief raster dan prisma vektor di atasnya jatuh di tempat yang sama.
+ * `zLain` = tinggi lain yang harus muat (kontur, rentang relief).
+ */
+export function proyeksiMiring(
+  titik: Array<{ e: number; n: number; h: number }>,
+  rts: { E: number; N: number; Z: number } | null,
+  zLain: number[] = []
+): ProyeksiMiring {
+  const { ce, cn, bentang } = bingkaiDenah(titik, rts);
+  const W2 = MIRING_W, H2 = MIRING_H;
+  const tinggiMin = Math.min(...titik.map((t) => t.h), rts?.Z ?? Infinity, ...zLain);
+  const tinggiMaks = Math.max(...titik.map((t) => t.h), rts?.Z ?? -Infinity, ...zLain);
+  const proj0 = (x: number, y: number) => ({ u: (x - y) * Math.SQRT1_2, w: (x + y) * Math.SQRT1_2 });
+  const sudut = [proj0(-bentang / 2, -bentang / 2), proj0(bentang / 2, -bentang / 2), proj0(-bentang / 2, bentang / 2), proj0(bentang / 2, bentang / 2)];
+  const uMaks = Math.max(...sudut.map((p) => Math.abs(p.u)));
+  const wMaks = Math.max(...sudut.map((p) => Math.abs(p.w)));
+  const miring = 0.42;
+  const skala2 = Math.min((W2 / 2 - 30) / uMaks, (H2 / 2 - 34) / (wMaks * miring));
+  const rentangH = Math.max(tinggiMaks - tinggiMin, 0.5);
+  const tinggiKali = Math.max(1, faktorRapi((H2 * 0.22) / (rentangH * skala2)));
+  const ke = (e: number, n: number, h: number) => {
+    const p = proj0(e - ce, n - cn);
+    return { x: W2 / 2 + p.u * skala2, y: H2 / 2 + 18 - p.w * miring * skala2 - (h - tinggiMin) * tinggiKali * skala2 };
+  };
+  return {
+    ce,
+    cn,
+    bentang,
+    lantai: { minE: ce - bentang / 2, maxE: ce + bentang / 2, minN: cn - bentang / 2, maxN: cn + bentang / 2 },
+    tinggiMin,
+    tinggiKali,
+    ke,
+  };
+}
+
 /**
  * Denah tampak atas dan tampak miring dari barat daya. `kontur` (opsional) =
  * garis kontur relief Peta 3D: di tampak atas digambar datar, di tampak miring
  * diangkat ke tingginya dengan pembesaran tinggi yang sama dengan prisma.
  * `ortofoto` (opsional) = latar tampak atas, juga dihamparkan di lantai
- * tampak miring (yang lalu tidak menggambar kontur).
+ * tampak miring (yang lalu tidak menggambar kontur). `relief` (opsional) =
+ * gambar relief bertekstur dari gambarReliefMiring: jadi latar tampak miring
+ * menggantikan lantai datar, prisma duduk di atasnya tanpa tiang.
  */
 export function svgDenah(
   titik: TitikDenah[],
   rts: { E: number; N: number; Z: number } | null,
   kontur: KonturLaporan | null = null,
-  ortofoto: OrtofotoDenah | null = null
-): { atas: string; miring: string; faktor: number; tinggiKali: number; adaKontur: boolean; adaFoto: boolean } {
+  ortofoto: OrtofotoDenah | null = null,
+  relief: ReliefMiring | null = null
+): {
+  atas: string;
+  miring: string;
+  faktor: number;
+  tinggiKali: number;
+  adaKontur: boolean;
+  adaFoto: boolean;
+  adaRelief: boolean;
+} {
   const { ce, cn, bentang, skala } = bingkaiDenah(titik, rts);
   const maksGeserM = Math.max(...titik.map((t) => Math.hypot(t.dE, t.dN) / 1000), 1e-6);
   const faktor = faktorRapi((bentang * 0.12) / maksGeserM);
@@ -542,38 +613,28 @@ export function svgDenah(
   a += "</svg>";
 
   // Tampak miring dari barat daya: putar 45°, miringkan, tinggi diperbesar.
-  const W2 = 515, H2 = 250;
+  const W2 = MIRING_W, H2 = MIRING_H;
+  const lantaiKotak = { minE: ce - bentang / 2, maxE: ce + bentang / 2, minN: cn - bentang / 2, maxN: cn + bentang / 2 };
   // Dengan foto di lantai, kontur yang diangkat ke tingginya melayang di atas
   // gambar tanggul yang sama dan malah membingungkan — cukup fotonya.
-  const konturMiring = potongKontur(ortofoto ? null : kontur, {
-    minE: ce - bentang / 2,
-    maxE: ce + bentang / 2,
-    minN: cn - bentang / 2,
-    maxN: cn + bentang / 2,
-  });
-  let tinggiMin = Math.min(...titik.map((t) => t.h), rts?.Z ?? Infinity);
-  let tinggiMaks = Math.max(...titik.map((t) => t.h), rts?.Z ?? -Infinity);
-  for (const g of konturMiring) {
-    tinggiMin = Math.min(tinggiMin, g.z);
-    tinggiMaks = Math.max(tinggiMaks, g.z);
-  }
-  const proj0 = (x: number, y: number) => ({ u: (x - y) * Math.SQRT1_2, w: (x + y) * Math.SQRT1_2 });
-  const sudut = [proj0(-bentang / 2, -bentang / 2), proj0(bentang / 2, -bentang / 2), proj0(-bentang / 2, bentang / 2), proj0(bentang / 2, bentang / 2)];
-  const uMaks = Math.max(...sudut.map((p) => Math.abs(p.u)));
-  const wMaks = Math.max(...sudut.map((p) => Math.abs(p.w)));
-  const miring = 0.42;
-  const skala2 = Math.min((W2 / 2 - 30) / uMaks, (H2 / 2 - 34) / (wMaks * miring));
-  const rentangH = Math.max(tinggiMaks - tinggiMin, 0.5);
-  const tinggiKali = Math.max(1, faktorRapi((H2 * 0.22) / (rentangH * skala2)));
-  const ke = (e: number, n: number, h: number) => {
-    const p = proj0(e - ce, n - cn);
-    return { x: W2 / 2 + p.u * skala2, y: H2 / 2 + 18 - p.w * miring * skala2 - (h - tinggiMin) * tinggiKali * skala2 };
-  };
+  const konturMiring = potongKontur(ortofoto || relief ? null : kontur, lantaiKotak);
+  const { tinggiMin, tinggiKali, ke } = proyeksiMiring(
+    titik,
+    rts,
+    relief ? [relief.zMin, relief.zMax] : konturMiring.map((g) => g.z)
+  );
+  // Di atas relief dan foto, tanda dan label diberi alas putih supaya terbaca.
+  const latar = foto || relief !== null;
   let m = svgBuka(W2, H2);
   const lantai = [ke(ce - bentang / 2, cn - bentang / 2, tinggiMin), ke(ce + bentang / 2, cn - bentang / 2, tinggiMin), ke(ce + bentang / 2, cn + bentang / 2, tinggiMin), ke(ce - bentang / 2, cn + bentang / 2, tinggiMin)];
   const titikLantai = lantai.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  m += `<polygon points="${titikLantai}" fill="#f4f6f8" stroke="#cfd6de" stroke-width="0.8"/>`;
-  if (ortofoto) {
+  if (relief) {
+    // Relief raster sudah berisi lantai dan dindingnya, dengan proyeksi yang sama.
+    m += `<image x="0" y="0" width="${W2}" height="${H2}" preserveAspectRatio="none" href="${relief.href}"/>`;
+  } else {
+    m += `<polygon points="${titikLantai}" fill="#f4f6f8" stroke="#cfd6de" stroke-width="0.8"/>`;
+  }
+  if (ortofoto && !relief) {
     // Lantai = bidang datar, jadi proyeksinya afin: foto cukup diberi satu matriks.
     const k = ortofoto.kotak;
     const p00 = ke(k.minE, k.maxN, tinggiMin), p10 = ke(k.maxE, k.maxN, tinggiMin), p01 = ke(k.minE, k.minN, tinggiMin);
@@ -583,7 +644,7 @@ export function svgDenah(
     m += `<polygon points="${titikLantai}" fill="none" stroke="#cfd6de" stroke-width="0.8"/>`;
   }
   // Kisi lantai hanya tanpa foto.
-  const garisKisi = ortofoto ? 0 : 8;
+  const garisKisi = latar ? 0 : 8;
   for (let i = 1; i < garisKisi; i++) {
     const f = -bentang / 2 + (bentang * i) / 8;
     const p1 = ke(ce + f, cn - bentang / 2, tinggiMin), p2 = ke(ce + f, cn + bentang / 2, tinggiMin);
@@ -611,7 +672,11 @@ export function svgDenah(
   // Penunjuk utara di sudut lantai.
   const u0 = ke(ce - bentang / 2, cn + bentang / 2, tinggiMin);
   const u1 = ke(ce - bentang / 2, cn + bentang / 2 - bentang * 0.12, tinggiMin);
+  if (relief) m += panah(u1.x, u1.y, u0.x, u0.y, "#ffffff", 2.6, 5.5);
   m += panah(u1.x, u1.y, u0.x, u0.y, INK, 1.1, 4);
+  if (relief) {
+    m += `<rect x="${(u0.x - 11.5).toFixed(1)}" y="${(u0.y - 10).toFixed(1)}" width="8.5" height="9" rx="1.5" fill="#ffffff" fill-opacity="0.88"/>`;
+  }
   m += `<text x="${(u0.x - 4).toFixed(1)}" y="${(u0.y - 3).toFixed(1)}" font-size="7.5" font-weight="bold" fill="${INK}" text-anchor="end">U</text>`;
   // Gambar dari belakang (timur laut) ke depan supaya yang dekat menimpa yang jauh.
   const urut = [...titik].sort((p, q) => (q.e - ce + (q.n - cn)) - (p.e - ce + (p.n - cn)));
@@ -619,17 +684,24 @@ export function svgDenah(
   const halanganMiring: Array<{ x: number; y: number }> = [];
   if (rts) {
     const g = ke(rts.E, rts.N, tinggiMin), t = ke(rts.E, rts.N, rts.Z);
-    m += `<line x1="${g.x.toFixed(1)}" y1="${g.y.toFixed(1)}" x2="${t.x.toFixed(1)}" y2="${t.y.toFixed(1)}" stroke="${INK3}" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+    // Di atas relief, RTS dan prisma duduk di permukaannya: tanpa tiang ke lantai.
+    if (!relief) {
+      m += `<line x1="${g.x.toFixed(1)}" y1="${g.y.toFixed(1)}" x2="${t.x.toFixed(1)}" y2="${t.y.toFixed(1)}" stroke="${INK3}" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+    } else {
+      m += `<polygon points="${t.x},${t.y - 7.6} ${t.x - 6.6},${t.y + 4.2} ${t.x + 6.6},${t.y + 4.2}" fill="#ffffff"/>`;
+    }
     m += `<polygon points="${t.x},${t.y - 6} ${t.x - 5},${t.y + 3} ${t.x + 5},${t.y + 3}" fill="${INK}"/>`;
   }
   for (const t of urut) {
     const g = ke(t.e, t.n, tinggiMin), p = ke(t.e, t.n, t.h);
     const ujung = ke(t.e + (t.dE / 1000) * faktor, t.n + (t.dN / 1000) * faktor, t.h);
-    m += `<ellipse cx="${g.x.toFixed(1)}" cy="${g.y.toFixed(1)}" rx="3" ry="1.2" fill="${foto ? "#ffffff" : "#c3cad3"}"${foto ? ` stroke="${INK}" stroke-width="0.4"` : ""}/>`;
-    m += `<line x1="${g.x.toFixed(1)}" y1="${g.y.toFixed(1)}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="#9aa4b0" stroke-width="0.7" stroke-dasharray="1.6 1.6"/>`;
-    if (foto) m += panah(p.x, p.y, ujung.x, ujung.y, "#ffffff", 3, 6.5);
+    if (!relief) {
+      m += `<ellipse cx="${g.x.toFixed(1)}" cy="${g.y.toFixed(1)}" rx="3" ry="1.2" fill="${foto ? "#ffffff" : "#c3cad3"}"${foto ? ` stroke="${INK}" stroke-width="0.4"` : ""}/>`;
+      m += `<line x1="${g.x.toFixed(1)}" y1="${g.y.toFixed(1)}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="#9aa4b0" stroke-width="0.7" stroke-dasharray="1.6 1.6"/>`;
+    }
+    if (latar) m += panah(p.x, p.y, ujung.x, ujung.y, "#ffffff", 3, 6.5);
     m += panah(p.x, p.y, ujung.x, ujung.y, warnaPanah(t.status), 1.5, 5);
-    m += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="${t.warna}" stroke="#fff" stroke-width="0.8"/>`;
+    m += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="${t.warna}" stroke="#fff" stroke-width="${relief ? 1.1 : 0.8}"/>`;
     labelMiring.push({ nama: t.nama, warna: INK, x: p.x, y: p.y });
     halanganMiring.push({ x: (p.x + ujung.x) / 2, y: (p.y + ujung.y) / 2 }, { x: ujung.x, y: ujung.y });
   }
@@ -639,9 +711,9 @@ export function svgDenah(
     labelMiring.unshift({ nama: "RTS", warna: INK, x: t.x, y: t.y + 2 });
     halanganMiring.push({ x: t.x, y: t.y - 4 }, { x: t.x, y: t.y });
   }
-  m += labelTitik(labelMiring, halanganMiring, 7.2, true, 5.5, foto ? "#ffffff" : null);
+  m += labelTitik(labelMiring, halanganMiring, 7.2, true, 5.5, latar ? "#ffffff" : null);
   m += "</svg>";
-  return { atas: a, miring: m, faktor, tinggiKali, adaKontur: konturAtas.length > 0, adaFoto: foto };
+  return { atas: a, miring: m, faktor, tinggiKali, adaKontur: konturAtas.length > 0, adaFoto: foto, adaRelief: relief !== null };
 }
 
 // ── Potongan dokumen ────────────────────────────────────────────────────────
@@ -1089,7 +1161,7 @@ function bagianGrafik(lap: LaporanPemantauan): Isi[] {
   return isi;
 }
 
-function bagianVisual(lap: LaporanPemantauan, ortofoto: OrtofotoDenah | null): Isi[] {
+function bagianVisual(lap: LaporanPemantauan, ortofoto: OrtofotoDenah | null, relief: ReliefMiring | null): Isi[] {
   const titik = lap.akhir.map((x, i) => ({
     nama: x.nama,
     e: x.E,
@@ -1101,7 +1173,7 @@ function bagianVisual(lap: LaporanPemantauan, ortofoto: OrtofotoDenah | null): I
     warna: warnaSeri(lap.prisma.findIndex((p) => p.id === x.id) >= 0 ? lap.prisma.findIndex((p) => p.id === x.id) : i),
   }));
   if (titik.length === 0) return [];
-  const d = svgDenah(titik, lap.rts, lap.kontur, ortofoto);
+  const d = svgDenah(titik, lap.rts, lap.kontur, ortofoto, relief);
   const tabel = [
     [kepala("Prisma", "left"), kepala("Δh"), kepala("ΔH"), kepala("Δ3D"), kepala("Status", "center")],
     ...lap.akhir.map((x) => {
@@ -1133,7 +1205,7 @@ function bagianVisual(lap: LaporanPemantauan, ortofoto: OrtofotoDenah | null): I
             : d.adaKontur
               ? " di atas kontur relief Peta 3D"
               : ""
-      }.`
+      }.${d.adaRelief ? " Tampak miring memakai relief Peta 3D berbalut ortofoto." : ""}`
     ),
     subjudul("Gambar 4. Tampak miring dari arah barat daya", 2),
     { svg: d.miring, width: LEBAR_ISI },
@@ -1146,7 +1218,7 @@ function bagianVisual(lap: LaporanPemantauan, ortofoto: OrtofotoDenah | null): I
             { svg: d.atas, width: 250 },
             {
               text:
-                `Panjang panah = pergeseran × ${fmtAngka(d.faktor, 0)}. Tinggi pada Gambar 4 diperbesar ${fmtAngka(d.tinggiKali, 0)}×.` +
+                `Panjang panah = pergeseran × ${fmtAngka(d.faktor, 0)}. Tinggi ${d.adaRelief ? "relief dan prisma " : ""}pada Gambar 4 diperbesar ${fmtAngka(d.tinggiKali, 0)}×.` +
                 (d.adaKontur && lap.kontur
                   ? ` Kontur tiap ${fmtAngka(lap.kontur.interval, lap.kontur.interval % 1 ? 1 : 0)} m, garis tebal tiap ${fmtAngka(lap.kontur.interval * lap.kontur.utamaTiap, 0)} m.`
                   : ""),
@@ -1256,7 +1328,7 @@ function bagianSiklus(lap: LaporanPemantauan): Isi[] {
 /** Definisi dokumen pdfmake lengkap. */
 export function susunDokumenLaporan(
   lap: LaporanPemantauan,
-  opsi: { logo?: string | null; ortofoto?: OrtofotoDenah | null } = {}
+  opsi: { logo?: string | null; ortofoto?: OrtofotoDenah | null; relief?: ReliefMiring | null } = {}
 ) {
   const judulPendek = `Pemantauan Pergeseran Prisma · ${lap.site.nama}`;
   const periode = `${lap.siklusTercatat === 1 ? "Siklus" : "Periode"} ${teksPeriode(lap)}`;
@@ -1267,7 +1339,7 @@ export function susunDokumenLaporan(
     { text: "", pageBreak: "after" },
     ...bagianGrafik(lap),
     { text: "", pageBreak: "after" },
-    ...bagianVisual(lap, opsi.ortofoto ?? null),
+    ...bagianVisual(lap, opsi.ortofoto ?? null, opsi.relief ?? null),
     { text: "", pageBreak: "after" },
     ...bagianSiklus(lap),
   ];
@@ -1341,7 +1413,7 @@ export async function muatLogo(url = "/logo_asaba.png"): Promise<string | null> 
   }
 }
 
-/** Ortofoto Peta 3D site (t_site.basemap_*), seperti dikirim /api/hasil-pengukuran/rentang. */
+/** Ortofoto (dan relief) Peta 3D site (t_site.basemap_*), seperti dikirim /api/hasil-pengukuran/rentang. */
 export interface BasemapLaporan {
   url: string;
   nodataUrl: string | null;
@@ -1349,6 +1421,9 @@ export interface BasemapLaporan {
   maxE: number;
   minN: number;
   maxN: number;
+  demUrl?: string | null;
+  demMinZ?: number | null;
+  demMaxZ?: number | null;
 }
 
 function muatGambar(url: string): Promise<HTMLImageElement> {
@@ -1419,17 +1494,159 @@ export async function muatOrtofoto(bm: BasemapLaporan, kotak: KotakEn, lebarPx =
   }
 }
 
+/** Warna relief yang berdata tinggi tapi tidak berfoto (di luar topeng ortofoto). */
+const WARNA_TANPA_FOTO = [228, 224, 216] as const;
+
+/**
+ * Relief bertekstur untuk tampak miring, digambar di kanvas peramban: tinggi
+ * dari DEM Peta 3D, warna dari ortofoto, bayangan lereng, dinding tanah di tepi
+ * depan. Proyeksinya proyeksiMiring yang sama dengan svgDenah, jadi prisma
+ * vektornya jatuh tepat di atas gambar ini. Null bila site tanpa relief atau
+ * gagal — laporannya tetap jadi dengan lantai datar.
+ */
+export async function gambarReliefMiring(
+  bm: BasemapLaporan,
+  titik: Array<{ e: number; n: number; h: number }>,
+  rts: { E: number; N: number; Z: number } | null,
+  maksSel = 400
+): Promise<ReliefMiring | null> {
+  if (typeof document === "undefined" || titik.length === 0) return null;
+  const { demUrl, demMinZ, demMaxZ } = bm;
+  if (!demUrl || demMinZ === null || demMinZ === undefined || demMaxZ === null || demMaxZ === undefined) return null;
+  try {
+    const { ce, cn, bentang } = bingkaiDenah(titik, rts);
+    const lantai = { minE: ce - bentang / 2, maxE: ce + bentang / 2, minN: cn - bentang / 2, maxN: cn + bentang / 2 };
+    if (lantai.maxE <= bm.minE || lantai.minE >= bm.maxE || lantai.maxN <= bm.minN || lantai.minN >= bm.maxN) return null;
+    // Dimuat saat dipakai saja: kode relief dan pemuat DEM tidak perlu ikut di halaman.
+    const [{ muatDem }, { tinggiGrid, rentangTinggi, poligonRelief }] = await Promise.all([
+      import("@/components/visualisasi-3d/basemap"),
+      import("@/lib/relief-miring"),
+    ]);
+    const [dem, foto, topeng] = await Promise.all([
+      muatDem(demUrl, demMinZ, demMaxZ, bm),
+      muatGambar(bm.url),
+      bm.nodataUrl ? muatGambar(bm.nodataUrl).catch(() => null) : Promise.resolve(null),
+    ]);
+    // Sel tidak lebih rapat dari piksel ortofoto.
+    const pxFoto = (bentang / (bm.maxE - bm.minE)) * foto.naturalWidth;
+    const n = Math.max(40, Math.min(maksSel, Math.round(pxFoto)));
+    const h = tinggiGrid(dem, lantai, n);
+    const rentang = rentangTinggi(h);
+    if (!rentang) return null;
+
+    // Warna tiap sel: ortofoto (dan topengnya) dikecilkan ke n × n di atas lantai.
+    const dx = ((bm.minE - lantai.minE) / bentang) * n;
+    const dy = ((lantai.maxN - bm.maxN) / bentang) * n;
+    const dw = ((bm.maxE - bm.minE) / bentang) * n;
+    const dh = ((bm.maxN - bm.minN) / bentang) * n;
+    const petak = (gambar: HTMLImageElement | null) => {
+      const c = document.createElement("canvas");
+      c.width = n;
+      c.height = n;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("Kanvas 2D tidak tersedia");
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, n, n);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      if (gambar) ctx.drawImage(gambar, dx, dy, dw, dh);
+      else {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(dx, dy, dw, dh);
+      }
+      return ctx.getImageData(0, 0, n, n).data;
+    };
+    const rgba = petak(foto);
+    const tutup = petak(topeng);
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (tutup[i] < 128) {
+        rgba[i] = WARNA_TANPA_FOTO[0];
+        rgba[i + 1] = WARNA_TANPA_FOTO[1];
+        rgba[i + 2] = WARNA_TANPA_FOTO[2];
+      }
+      rgba[i + 3] = 255;
+    }
+
+    const { ke, tinggiMin, tinggiKali } = proyeksiMiring(titik, rts, [rentang.zMin, rentang.zMax]);
+    const sel = poligonRelief(h, rgba, n, lantai, ke, Math.min(Math.max(tinggiKali, 2), 4));
+
+    const KALI = 3;
+    const c = document.createElement("canvas");
+    c.width = MIRING_W * KALI;
+    c.height = MIRING_H * KALI;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("Kanvas 2D tidak tersedia");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.scale(KALI, KALI);
+    ctx.lineJoin = "round";
+    const poligon = (t: ArrayLike<number>) => {
+      ctx.beginPath();
+      ctx.moveTo(t[0], t[1]);
+      for (let i = 2; i < t.length; i += 2) ctx.lineTo(t[i], t[i + 1]);
+      ctx.closePath();
+    };
+    // Lantai datar di bawah bagian tanpa data tinggi.
+    const sudutLantai = [
+      ke(lantai.minE, lantai.minN, tinggiMin),
+      ke(lantai.maxE, lantai.minN, tinggiMin),
+      ke(lantai.maxE, lantai.maxN, tinggiMin),
+      ke(lantai.minE, lantai.maxN, tinggiMin),
+    ].flatMap((p) => [p.x, p.y]);
+    poligon(sudutLantai);
+    ctx.fillStyle = "#f4f6f8";
+    ctx.fill();
+    ctx.strokeStyle = "#cfd6de";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // Sel relief; garis tepi selebar sepertiga titik dengan warna yang sama
+    // menutup celah rambut antar-sel akibat antialias.
+    ctx.lineWidth = 0.35;
+    for (const p of sel) {
+      const w = `rgb(${p.warna[0]},${p.warna[1]},${p.warna[2]})`;
+      poligon(p.titik);
+      ctx.fillStyle = w;
+      ctx.strokeStyle = w;
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Dinding tanah di tepi barat dan selatan (yang menghadap kamera), dari
+    // permukaan turun ke lantai, supaya relief terbaca sebagai balok tanah.
+    const m = n + 1;
+    const s = bentang / n;
+    const dinding = (warna: string, ambil: (i: number) => { e: number; n: number; h: number }) => {
+      ctx.fillStyle = warna;
+      ctx.strokeStyle = warna;
+      for (let i = 0; i < n; i++) {
+        const a = ambil(i), b = ambil(i + 1);
+        if (Number.isNaN(a.h) || Number.isNaN(b.h)) continue;
+        const p = [ke(a.e, a.n, a.h), ke(b.e, b.n, b.h), ke(b.e, b.n, tinggiMin), ke(a.e, a.n, tinggiMin)];
+        poligon(p.flatMap((q) => [q.x, q.y]));
+        ctx.fill();
+        ctx.stroke();
+      }
+    };
+    dinding("#a8977a", (i) => ({ e: lantai.minE, n: lantai.maxN - i * s, h: h[i * m] }));
+    dinding("#8c7c62", (i) => ({ e: lantai.minE + i * s, n: lantai.minN, h: h[n * m + i] }));
+    return { href: c.toDataURL("image/jpeg", 0.88), zMin: rentang.zMin, zMax: rentang.zMax };
+  } catch (e) {
+    console.warn("[gambarReliefMiring]", e);
+    return null;
+  }
+}
+
 export async function buatPdfLaporan(
   lap: LaporanPemantauan,
   logo: string | null,
-  ortofoto: OrtofotoDenah | null = null
+  ortofoto: OrtofotoDenah | null = null,
+  relief: ReliefMiring | null = null
 ): Promise<Blob> {
   const [modPdf, modFont] = await Promise.all([import("pdfmake/build/pdfmake"), import("pdfmake/build/vfs_fonts")]);
   // Modul UMD: tergantung bundler isinya ada di `default` atau di modulnya sendiri.
   const pdfMake = (modPdf.default ?? modPdf) as typeof modPdf.default;
   const vfs = (modFont.default ?? modFont) as typeof modFont.default;
   pdfMake.addVirtualFileSystem(vfs);
-  const dokumen = susunDokumenLaporan(lap, { logo, ortofoto });
+  const dokumen = susunDokumenLaporan(lap, { logo, ortofoto, relief });
   return new Promise((resolve) => pdfMake.createPdf(dokumen).getBlob(resolve));
 }
 

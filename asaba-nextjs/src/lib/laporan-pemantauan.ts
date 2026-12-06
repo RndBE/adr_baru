@@ -59,7 +59,17 @@ export interface DataRentangApi {
     rts?: { E: number; N: number; Z: number } | null;
     satuan_sudut?: string;
     /** Ortofoto Peta 3D (latar denah PDF); null bila site belum punya. */
-    basemap?: { url: string; nodataUrl: string | null; minE: number; maxE: number; minN: number; maxN: number } | null;
+    basemap?: {
+      url: string;
+      nodataUrl: string | null;
+      minE: number;
+      maxE: number;
+      minN: number;
+      maxN: number;
+      demUrl?: string | null;
+      demMinZ?: number | null;
+      demMaxZ?: number | null;
+    } | null;
   };
   dari: string;
   sampai: string;

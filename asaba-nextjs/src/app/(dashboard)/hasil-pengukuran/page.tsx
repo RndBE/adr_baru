@@ -51,6 +51,7 @@ import { susunLaporan, type DataRentangApi } from "@/lib/laporan-pemantauan";
 import {
   bingkaiDenah,
   buatPdfLaporan,
+  gambarReliefMiring,
   muatLogo,
   muatOrtofoto,
   namaBerkasLaporan,
@@ -269,15 +270,20 @@ function HasilPengukuranContent() {
   /** Laporan PDF pemantauan (laporan-pemantauan.ts + pdf-laporan-pemantauan.ts). */
   const simpanLaporan = async (data: DataRentangApi) => {
     const laporan = susunLaporan(data, stempelDibuat(new Date()));
-    // Ortofoto dipotong ke bingkai denah di sini (kanvas peramban), bukan di server.
-    const bingkai = laporan.akhir.length
-      ? bingkaiDenah(laporan.akhir.map((x) => ({ e: x.E, n: x.N })), laporan.rts)
-      : null;
-    const [logo, ortofoto] = await Promise.all([
+    // Ortofoto dipotong dan relief tampak miring digambar di sini (kanvas
+    // peramban), bukan di server.
+    const titik = laporan.akhir.map((x) => ({ e: x.E, n: x.N, h: x.H }));
+    const bingkai = titik.length ? bingkaiDenah(titik, laporan.rts) : null;
+    const bm = data.site.basemap;
+    const [logo, ortofoto, relief] = await Promise.all([
       muatLogo(),
-      data.site.basemap && bingkai ? muatOrtofoto(data.site.basemap, bingkai.atas) : Promise.resolve(null),
+      bm && bingkai ? muatOrtofoto(bm, bingkai.atas) : Promise.resolve(null),
+      bm?.demUrl && titik.length ? gambarReliefMiring(bm, titik, laporan.rts) : Promise.resolve(null),
     ]);
-    simpanBerkas(await buatPdfLaporan(laporan, logo, ortofoto), namaBerkasLaporan(data.site.nama, data.dari, data.sampai));
+    simpanBerkas(
+      await buatPdfLaporan(laporan, logo, ortofoto, relief),
+      namaBerkasLaporan(data.site.nama, data.dari, data.sampai)
+    );
   };
 
   const pesanGagal = (jenis: string, e: unknown) =>

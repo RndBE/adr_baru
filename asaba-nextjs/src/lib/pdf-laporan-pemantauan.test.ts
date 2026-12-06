@@ -7,7 +7,10 @@ import {
   fmtTgl,
   fmtWaktu,
   langkahRapi,
+  MIRING_H,
+  MIRING_W,
   namaBerkasLaporan,
+  proyeksiMiring,
   stempelDibuat,
   susunDokumenLaporan,
   svgDenah,
@@ -191,5 +194,31 @@ const dokFoto = JSON.stringify(susunDokumenLaporan({ ...lap, kontur }, { logo: n
 assert.ok(dokFoto.includes("di atas ortofoto dan kontur relief Peta 3D"));
 const dokFotoSaja = JSON.stringify(susunDokumenLaporan(lap, { logo: null, ortofoto }).content);
 assert.ok(dokFotoSaja.includes("di atas ortofoto Peta 3D."));
+assert.equal(denahFoto.adaRelief, false);
+
+// Relief bertekstur: satu <image> selebar tampak miring jadi latarnya, tanpa
+// lantai foto datar, kontur, tiang, dan elips; tanda tetap di atasnya.
+const relief = { href: "data:image/jpeg;base64,BBBB", zMin: 20, zMax: 34 };
+const denahRelief = svgDenah(titikDenah, lap.rts, kontur, ortofoto, relief);
+assert.equal(denahRelief.adaRelief, true);
+assert.equal((denahRelief.miring.match(/<image /g) ?? []).length, 1);
+assert.ok(denahRelief.miring.includes(`width="${MIRING_W}" height="${MIRING_H}"`) && denahRelief.miring.includes("BBBB"));
+assert.ok(!denahRelief.miring.includes("lantai-foto") && !denahRelief.miring.includes("<ellipse"));
+assert.ok(!denahRelief.miring.includes("stroke-dasharray") && !denahRelief.miring.includes("<path "));
+assert.ok(denahRelief.miring.includes(">P1<") && denahRelief.miring.includes(">RTS<"));
+// Tampak atas tidak berubah oleh relief.
+assert.equal(denahRelief.atas, denahFoto.atas);
+// Proyeksi bersama: prisma vektor di svgDenah = proyeksiMiring dengan rentang relief.
+const proy = proyeksiMiring(titikDenah, lap.rts, [relief.zMin, relief.zMax]);
+assert.equal(proy.tinggiMin, Math.min(20, ...titikDenah.map((t) => t.h), lap.rts!.Z));
+assert.equal(denahRelief.tinggiKali, proy.tinggiKali);
+const p1 = titikDenah.find((t) => t.nama === "P1")!;
+const p1Miring = proy.ke(p1.e, p1.n, p1.h);
+assert.ok(denahRelief.miring.includes(`cx="${p1Miring.x.toFixed(1)}" cy="${p1Miring.y.toFixed(1)}"`));
+assert.ok(Math.abs(proy.lantai.maxE - proy.lantai.minE - bingkai.bentang) < 1e-9);
+const dokRelief = JSON.stringify(susunDokumenLaporan(lap, { logo: null, ortofoto, relief }).content);
+assert.ok(dokRelief.includes("Tampak miring memakai relief Peta 3D berbalut ortofoto."));
+assert.ok(dokRelief.includes("Tinggi relief dan prisma pada Gambar 4 diperbesar"));
+assert.ok(!dokFoto.includes("relief dan prisma"));
 
 console.log("pdf-laporan-pemantauan: semua lulus");

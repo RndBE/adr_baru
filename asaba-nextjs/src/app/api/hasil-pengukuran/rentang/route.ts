@@ -139,7 +139,7 @@ export async function GET(request: NextRequest) {
         utm: siteConfig.utm,
         rts: siteConfig.rts,
         satuan_sudut: faktor === 0.9 ? "gon" : "°",
-        /** Ortofoto Peta 3D untuk latar denah laporan PDF; null bila site belum punya. */
+        /** Ortofoto (dan relief) Peta 3D untuk denah laporan PDF; null bila site belum punya. */
         basemap: siteConfig.basemap
           ? {
               url: siteConfig.basemap.url,
@@ -148,6 +148,10 @@ export async function GET(request: NextRequest) {
               maxE: siteConfig.basemap.maxE,
               minN: siteConfig.basemap.minN,
               maxN: siteConfig.basemap.maxN,
+              // Relief Peta 3D untuk tampak miring bertekstur; null bila versi terpasang tanpa kontur.
+              demUrl: siteConfig.basemap.demUrl,
+              demMinZ: siteConfig.basemap.demMinZ,
+              demMaxZ: siteConfig.basemap.demMaxZ,
             }
           : null,
       },
